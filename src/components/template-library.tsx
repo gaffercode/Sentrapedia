@@ -41,13 +41,17 @@ function BuiltinPreview({ mode, onInsert }: { mode: ModeId; onInsert?: (mode: Mo
   return <div className="template-preview"><h3>{template.name}</h3><p className="panel-caption">{template.category}</p><pre tabIndex={0} aria-label={`Isi templat ${template.name}`}>{text}</pre><p className="panel-caption">Kaidah verifikasi: {template.rule}</p>{onInsert && <div className="workflow-actions"><button className="button primary" onClick={() => onInsert(mode, text)}>Sisipkan ke input</button></div>}</div>;
 }
 
+function nonEmptyLines(value: string): string[] {
+  return value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+}
+
 function TemplateEditor({ template, full, onSave }: { template?: PersonalTemplate; full: boolean; onSave: (template: PersonalTemplate) => void }) {
   const [name, setName] = useState(template?.name ?? "");
   const [mode, setMode] = useState(template?.mode ?? "clinic");
   const [sections, setSections] = useState(template?.sections.join("\n") ?? "History\nExamination\nAssessment\nPlan");
   const [instructions, setInstructions] = useState(template?.instructions ?? "");
   const [error, setError] = useState("");
-  return <form className="workflow-form" onSubmit={(event) => { event.preventDefault(); const next: PersonalTemplate = { id: template?.id ?? newId(), name: name.trim(), mode, sections: sections.split(/\r?\n/).map((item) => item.trim()).filter(Boolean), instructions }; if (!validTemplate(next) || full) { setError("Isi nama dan 1–20 judul bagian yang berbeda, maksimal 80 karakter per judul. Batas 50 templat."); return; } setError(""); onSave(next); }}>
+  return <form className="workflow-form" onSubmit={(event) => { event.preventDefault(); const next: PersonalTemplate = { id: template?.id ?? newId(), name: name.trim(), mode, sections: nonEmptyLines(sections), instructions }; if (!validTemplate(next) || full) { setError("Isi nama dan 1–20 judul bagian yang berbeda, maksimal 80 karakter per judul. Batas 50 templat."); return; } setError(""); onSave(next); }}>
     <label>Nama templat<input aria-label="Nama templat" value={name} maxLength={80} required onChange={(event) => setName(event.target.value)}/></label>
     <label>Mode dasar<select aria-label="Mode dasar templat" value={mode} onChange={(event) => setMode(event.target.value as PersonalTemplate["mode"])}>{modes.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
     <label>Judul bagian, satu per baris<textarea aria-label="Judul bagian templat" value={sections} rows={5} maxLength={1700} onChange={(event) => setSections(event.target.value)}/></label>
@@ -59,6 +63,6 @@ function TemplateEditor({ template, full, onSave }: { template?: PersonalTemplat
 function ReviewDefaults({ items, onSave }: { items: ReturnType<typeof freshReview>; onSave: (items: ReturnType<typeof freshReview>) => void }) {
   const [labels, setLabels] = useState(items.map((item) => item.label).join("\n"));
   const [saved, setSaved] = useState(false);
-  const list = labels.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+  const list = nonEmptyLines(labels);
   return <form className="workflow-form" onSubmit={(event) => { event.preventDefault(); onSave(list.map((label, index) => ({ id: `review-${index}`, label, target: items[index]?.target ?? "document", required: true, checked: false }))); setSaved(true); }}><label>Item wajib, satu per baris<textarea aria-label="Checklist default" rows={7} maxLength={4800} value={labels} onChange={(event) => { setLabels(event.target.value); setSaved(false); }}/></label><p className="panel-caption">1–30 item, maksimal 160 karakter per item. Berlaku untuk dokumen berikutnya; checklist dokumen lama tetap.</p><button className="button primary" disabled={!list.length || list.length > 30 || list.some((item) => item.length > 160)}>Simpan checklist default</button>{saved && <p role="status">Checklist default diperbarui.</p>}</form>;
 }

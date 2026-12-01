@@ -38,6 +38,3 @@ export function loadCatalogue(): LoadedCatalogue {
   loaded = { diseases: catalogue.diseases, meta: catalogue.meta, installed };
   return loaded;
 }
-
-/** For tests only: forget the cached catalogue so the next load reads the data folder again. */
-export function resetCatalogueForTests() { loaded = undefined; }

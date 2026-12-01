@@ -107,12 +107,6 @@ export function composerCase(prompt: string, context: string, patient?: Pick<Pat
   return data;
 }
 
-// The saved patient's age and sex, shown in the strip's empty fields as the values that will be sent.
-export function patientHints(patient?: Pick<Patient, "age" | "sex">): { patientAge?: string; patientSex?: "M" | "F" } {
-  const { demographics } = composerCase("-", "", patient && { ...patient, notes: "" });
-  return { patientAge: demographics.ageYears === null ? undefined : String(demographics.ageYears), patientSex: demographics.sex === "unknown" ? undefined : demographics.sex };
-}
-
 export function composerAadiMessages(analysis: AadiAnalysis, prompt: string, mode: ModeId, reviewDefaults?: ReviewItem[]): Message[] {
   return [{ id: newId(), role: "user", content: prompt.trim(), mode, createdAt: analysis.createdAt }, aadiMessage(analysis, reviewDefaults, mode)];
 }

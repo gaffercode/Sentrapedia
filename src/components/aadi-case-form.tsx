@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { emptyCase, validCase, type AadiAnalysis } from "../lib/aadi/contract";
 import type { CaseState } from "../lib/aadi/types";
 import { requestAadiAnalysis } from "../lib/aadi/client";
@@ -9,6 +9,7 @@ import { aadiDailyBudgetUsd, aadiStepBudgetUsd } from "../lib/aadi/model-profile
 import { PixelLoader } from "./pixel-loader";
 import { QueueNotice } from "./workspace-views";
 import { ReportOutput } from "./report-output";
+import { useAnalysisRequest } from "./use-analysis-request";
 
 
 export type { AadiAnalysis } from "../lib/aadi/contract";
@@ -26,17 +27,15 @@ export function AadiCaseForm({ onSave }: { onSave: (analysis: AadiAnalysis) => v
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
-  const [queuePosition, setQueuePosition] = useState<number | null>(null);
-  const controller = useRef<AbortController | null>(null);
+  const { abortRequest, queuePosition, setQueuePosition, startRequest, requestOptions } = useAnalysisRequest();
   useEffect(() => { const healthController = new AbortController(); fetch("/api/aadi", { cache: "no-store", signal: healthController.signal }).then(async response => { const data: unknown = await response.json(); if (!response.ok || !data || typeof data !== "object" || !("reachable" in data) || !("configured" in data) || typeof data.reachable !== "boolean" || typeof data.configured !== "boolean" || !("modelReady" in data) || typeof data.modelReady !== "boolean") throw new Error("health"); setConnection({ reachable: data.reachable, configured: data.configured, modelReady: data.modelReady, groundingReady: "groundingReady" in data && data.groundingReady === true }); setConnectionError(""); }).catch(() => { if (!healthController.signal.aborted) { setConnection(null); setConnectionError("Status koneksi belum dapat diperiksa."); } }); return () => healthController.abort(); }, [refresh]);
-  useEffect(() => () => controller.current?.abort(), []);
   function update(next: CaseState) { setCase(next); setStale(true); setError(""); }
   async function analyze() {
     if (busy || !validCase(caseData) || !connection?.configured || !connection.modelReady || !connection.groundingReady) return;
     const snapshot = structuredClone(caseData);
-    const abort = new AbortController(); controller.current = abort; setBusy(true); setError(""); setAnalysis(null); setStale(false);
+    const abort = startRequest(); setBusy(true); setError(""); setAnalysis(null); setStale(false);
     try {
-      const next = await requestAadiAnalysis(snapshot, { signal: abort.signal, onQueuePosition: place => { if (!abort.signal.aborted) setQueuePosition(place); } });
+      const next = await requestAadiAnalysis(snapshot, requestOptions(abort));
       if (abort.signal.aborted) return;
       setAnalysis(next);
     } catch (reason) { if (!abort.signal.aborted) setError(reason instanceof Error ? reason.message : "Analisis belum tersedia."); }
@@ -56,7 +55,7 @@ export function AadiCaseForm({ onSave }: { onSave: (analysis: AadiAnalysis) => v
         <details><summary>Hasil pemeriksaan penunjang ({caseData.results.length})</summary>{caseData.results.map((item, index) => <div className="aadi-lab" key={index}><input aria-label={`Nama hasil ${index + 1}`} placeholder="Nama pemeriksaan" maxLength={100} value={item.name} onChange={e => update({ ...caseData, results: caseData.results.map((r, i) => i === index ? { ...r, name: e.target.value } : r) })}/><input aria-label={`Nilai hasil ${index + 1}`} placeholder="Nilai / laporan" maxLength={1000} value={item.value} onChange={e => update({ ...caseData, results: caseData.results.map((r, i) => i === index ? { ...r, value: e.target.value } : r) })}/><input aria-label={`Satuan hasil ${index + 1}`} placeholder="Satuan" maxLength={50} value={item.unit ?? ""} onChange={e => update({ ...caseData, results: caseData.results.map((r, i) => i === index ? { ...r, unit: e.target.value } : r) })}/><select aria-label={`Status hasil ${index + 1}`} value={item.flag ?? "unknown"} onChange={e => { const next = { ...item }; if (e.target.value === "unknown") delete next.flag; else next.flag = e.target.value as "normal" | "abnormal"; update({ ...caseData, results: caseData.results.map((r, i) => i === index ? next : r) }); }}><option value="unknown">Belum dinilai</option><option value="normal">Normal</option><option value="abnormal">Abnormal</option></select><button type="button" className="text-button" onClick={() => update({ ...caseData, results: caseData.results.filter((_, i) => i !== index) })}>Hapus hasil</button></div>)}<button type="button" className="button" disabled={caseData.results.length >= 20} onClick={() => update({ ...caseData, results: [...caseData.results, { name: "", value: "" }] })}>Tambah hasil</button></details>
         </details>
       </fieldset>
-      <div className="workflow-actions"><button className="button primary" disabled={busy || !validCase(caseData) || !connection?.configured || !connection.reachable || !connection.modelReady || !connection.groundingReady}>Analisis kasus</button>{busy && <><PixelLoader label="Sedang menganalisis kasus…"/><QueueNotice position={queuePosition}/><button type="button" className="button" onClick={() => { controller.current?.abort(); setBusy(false); setError("Analisis dibatalkan. Tidak ada hasil disimpan."); }}>Batalkan analisis</button></>}</div>
+      <div className="workflow-actions"><button className="button primary" disabled={busy || !validCase(caseData) || !connection?.configured || !connection.reachable || !connection.modelReady || !connection.groundingReady}>Analisis kasus</button>{busy && <><PixelLoader label="Sedang menganalisis kasus…"/><QueueNotice position={queuePosition}/><button type="button" className="button" onClick={() => { abortRequest(); setBusy(false); setError("Analisis dibatalkan. Tidak ada hasil disimpan."); }}>Batalkan analisis</button></>}</div>
     </form>
     {error && <p className="form-warning" role="alert">{error}</p>}
     {analysis && <section className="aadi-result"><h3>Hasil analisis · {stale ? "kedaluwarsa" : "belum ditinjau"}</h3>{stale && <p className="form-warning">Kedaluwarsa: data kasus diubah setelah analisis ini. Hasil di bawah tetap untuk data kasus saat dianalisis, dan itu yang tersimpan sebagai draf. Jalankan analisis lagi untuk data terbaru.</p>}<p className="panel-caption">Tingkat keyakinan berasal dari model. Referensi Oracle yang dipilih tersedia di bawah hasil. Pertimbangan rujukan perlu dinilai klinisi.</p><pre>{aadiDraft(analysis.result, analysis.traceId, analysis.createdAt, analysis.case, undefined, analysis.evidenceGate) + theOracleCitations(analysis.grounding, analysis.therapyGrounding, analysis.evidenceGate)}</pre><button className="button primary" onClick={() => onSave(analysis)}>Simpan sebagai draf untuk ditinjau</button><ReportOutput key={analysis.traceId} traceId={analysis.traceId}/></section>}

@@ -156,7 +156,7 @@ test("launcher refuses an unknown mode before it reads keys or starts anything",
   child.stderr.on("data", data => { stderr += data.toString(); });
   const [code] = await once(child, "exit");
   assert.equal(code, 1);
-  assert.equal(stderr.trim(), "Gunakan dev, start, standalone, atau check.");
+  assert.equal(stderr.trim(), "Gunakan dev, demo, start, standalone, atau check.");
 });
 
 test("the installed AADI runtime is used only while its stamp matches the current lock", () => {

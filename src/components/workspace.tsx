@@ -21,13 +21,14 @@ import { TemplateLibrary } from "./template-library";
 import { WorkQueue } from "./work-queue";
 import { createPersonalDraft } from "../lib/workflow";
 import { KnowledgeDialog } from "./knowledge-dialog";
-import { diagnosisContent, aadiMessage, pcareCopies } from "../lib/aadi/presentation";
-import { paneDocuments } from "../lib/document-pane";
+import { diagnosisContent, aadiMessage, hasAadiSource, pcareCopies } from "../lib/aadi/presentation";
+import { copyPaneText, paneDocuments } from "../lib/document-pane";
 import type { AadiAnalysis } from "../lib/aadi/contract";
 import { caseMismatch, composerCase, composerUsesAadi, composerAadiMessages, emptyCaseFields, knownCaseFields, readCaseFields, type CaseFields } from "../lib/aadi/composer";
 import { AadiRequestError, requestAadiAnalysis } from "../lib/aadi/client";
 import type { StageEvent } from "../lib/aadi/stage-stream";
 import { smooth } from "./smooth";
+import { useAnalysisRequest } from "./use-analysis-request";
 import { useMediaQuery, useToast, useWorkspacePersistence } from "./workspace-hooks";
 import { WorkspaceUnlock } from "./workspace-unlock";
 import { ChatComposer, Conversation, HomeFooter, HomeView, WorkspaceHeader } from "./workspace-views";
@@ -82,54 +83,67 @@ function WorkspaceState({ principalId, onSignOut, userButton }: { principalId: s
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   // The pipeline stages the gateway has reported for the running analysis, oldest first.
   const [stages, setStages] = useState<StageEvent[]>([]);
-  const [queuePosition, setQueuePosition] = useState<number | null>(null);
+  const { abortRequest, clearRequest, hasRequest, isCurrentRequest, queuePosition, requestOptions, setQueuePosition, startRequest } = useAnalysisRequest();
   const pendingText = useRef<string | null>(null);
-  const analysisController = useRef<AbortController | null>(null);
   const { toast, toastError, notify, dismiss: dismissToast } = useToast();
   const { storageError, unreadable, setUnreadable, restoring, allowSave, locked, unlock, forget, encryption } = useWorkspacePersistence(state, dispatch, notify, storageKeys);
   const encounter = state.encounters.find((e) => e.id === state.activeEncounterId);
   const patient = state.patients.find((p) => p.id === encounter?.patientId);
-  const hasMessages = Boolean(encounter?.messages.length) || pendingQuestion !== null;
+  const hasTasks = Boolean(encounter?.tasks?.length);
+  const hasMessages = Boolean(encounter?.messages.length) || hasTasks || pendingQuestion !== null;
   const context = encounter?.context ?? "";
   const selectedTemplate = state.templates?.find((item) => `template:${item.id}` === templateKey);
-  // The document pane, remembered per encounter: it opens on the newest document whenever one arrives (spec 4).
   const [panes, setPanes] = useState(() => new Map<string, PaneState>());
+  const encounterId = encounter?.id;
+  const [report, setReport] = useState<{ encounterId: string | undefined; messageId: string | null }>({ encounterId, messageId: null });
+  if (report.encounterId !== encounterId) setReport({ encounterId, messageId: null });
+  const reportId = report.encounterId === encounterId ? report.messageId : null;
   const documents = paneDocuments(encounter);
+  const tabs = documents.filter((message) => !hasAadiSource(message));
+  const latestDocument = tabs.at(-1);
   const storedPane = encounter && panes.get(encounter.id);
   // Unsaved edits by message id; a document that arrives while the open one has one gets its tab but not the pane.
   const [drafts, setDrafts] = useState(() => new Map<string, string>());
-  const pane: PaneState = storedPane && (documents.length <= storedPane.seen || drafts.has(storedPane.activeId)) ? storedPane : { open: documents.length > 0, activeId: documents.at(-1)?.id ?? "overview", seen: documents.length };
-  const split = !compact && pane.open && documents.length > 0;
-  const setPane = (change: Partial<Omit<PaneState, "seen">>) => { const id = encounter?.id; if (id) setPanes((map) => new Map(map).set(id, { ...pane, ...change, seen: documents.length })); };
+  const pane: PaneState = storedPane && (tabs.length <= storedPane.seen || drafts.has(storedPane.activeId)) ? storedPane : { open: Boolean(latestDocument) || hasTasks, activeId: latestDocument?.id ?? "overview", seen: tabs.length };
+  const hasPane = documents.length > 0 || hasTasks;
+  const split = !compact && hasPane && (Boolean(reportId) || pane.open);
+  const setPane = (change: Partial<Omit<PaneState, "seen">>) => { if (encounterId) setPanes((map) => new Map(map).set(encounterId, { ...pane, ...change, seen: tabs.length })); };
   // Recording the pane with each draft change pins the open document while it is edited.
   const setDraft = (id: string, text: string | null) => { setDrafts((map) => { const next = new Map(map); if (text === null) next.delete(id); else next.set(id, text); return next; }); setPane({}); };
   const cancelAnalysis = useCallback(() => {
-    analysisController.current?.abort();
-    analysisController.current = null;
+    abortRequest();
+    clearRequest();
     setQueuePosition(null);
     // A cancelled question goes back into the composer, whatever cancelled it.
     if (pendingText.current) setPrompt(pendingText.current);
     pendingText.current = null;
     setBusy(false); setAnalysisError(""); setPendingQuestion(null); setStages([]);
-  }, []);
+  }, [abortRequest, clearRequest, setQueuePosition]);
   // A mode or template picked while an analysis runs leaves it running: the request carries the mode it was sent with,
   // and the chips are disabled while busy; the / picker and the Command Center must behave the same (review, 2026-11-04).
   const changeMode = useCallback((next: ModeId) => { setMode(next); setTemplateKey(null); }, []);
   function chooseTemplate(key: string) { if (key.startsWith("mode:")) changeMode(key.slice(5) as ModeId); else { const item = state.templates?.find((t) => `template:${t.id}` === key); if (!item) return; setMode(item.mode); setTemplateKey(key); } closeDialog(); }
 
-  useEffect(() => () => analysisController.current?.abort(), []);
   useEffect(() => { const handler = (e: KeyboardEvent) => { const shortcut = shortcutFor(e, Boolean(dialog) || (mobile && mobileNavOpen)); if (!shortcut) return; e.preventDefault(); if (shortcut === "new") { dispatch({ type: "encounter.select", id: null }); setPrompt(""); changeMode("question"); } else setDialog(shortcut); }; window.addEventListener("keydown", handler); return () => window.removeEventListener("keydown", handler); }, [dialog, mobile, mobileNavOpen, changeMode]);
 
   // One dialog replacing another cross-fades; a first dialog fades in through CSS.
   // A dialog no longer cancels a running analysis (UI audit #5): the request already carries its case, so editing the
   // context or a patient meanwhile cannot change it. Scribe is the exception: it starts a new draft, which needs the composer free.
-  function openDialog(name: DialogName, id?: string) { if (name === "scribe" && analysisController.current) cancelAnalysis(); const open = () => { setDialog(name); setDialogId(id); }; if (dialog) smooth(open); else open(); }
+  function openDialog(name: DialogName, id?: string) { if (name === "scribe" && hasRequest()) cancelAnalysis(); const open = () => { setDialog(name); setDialogId(id); }; if (dialog) smooth(open); else open(); }
   function hideDialog() { setDialog(null); setDialogId(undefined); }
   function closeDialog() { if (dialog) smooth(hideDialog); else hideDialog(); }
   // Below 1200 px the pane is a sheet; opening it leaves a running analysis alone.
   function openDocument(id?: string) {
-    setPane({ open: true, ...(id && { activeId: id }) });
+    const document = id && documents.find((message) => message.id === id);
+    const isReport = document && hasAadiSource(document);
+    setReport({ encounterId, messageId: isReport ? document.id : null });
+    setPane({ open: true, ...(isReport ? { activeId: "overview" } : id && { activeId: id }) });
     if (compact) { const open = () => { setDialog("document"); setDialogId(undefined); }; if (dialog) smooth(open); else open(); }
+  }
+  function closePane() {
+    setReport({ encounterId, messageId: null });
+    if (compact) closeDialog();
+    else smooth(() => setPane({ open: false }));
   }
   function selectEncounter(id: string) { dispatch({ type: "encounter.select", id }); setPrompt(""); resetCaseFields(); changeMode("question"); if (mobile) setMobileNavOpen(false); closeDialog(); }
   function startNew(patientId?: string) {
@@ -154,21 +168,21 @@ function WorkspaceState({ principalId, onSignOut, userButton }: { principalId: s
     notify("Draf SOAP lokal disusun tanpa analisis AADI. Lengkapi dan verifikasi oleh klinisi.");
   }
   async function analyzeMain(text: string, selectedMode: ModeId, current: Encounter, isNew: boolean, casePatient?: Patient) {
-    if (analysisController.current) return;
-    const controller = new AbortController(); analysisController.current = controller;
+    if (hasRequest()) return;
+    const controller = startRequest();
     setBusy(true); setAnalysisError(""); setAnalysisNoMatch(false); pendingText.current = text.trim(); setPendingQuestion(text.trim()); setStages([]); setPrompt("");
     // The home composer gives way to the chat composer; keep typing where the reader is.
     requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".chat-composer textarea")?.focus());
-    const finish = () => { if (analysisController.current === controller) { analysisController.current = null; setBusy(false); setPendingQuestion(null); setQueuePosition(null); setStages([]); pendingText.current = null; } };
+    const finish = () => { if (isCurrentRequest(controller)) { clearRequest(); setBusy(false); setPendingQuestion(null); setQueuePosition(null); setStages([]); pendingText.current = null; } };
     let arriving = false;
     try {
-      const analysis = await requestAadiAnalysis(composerCase(text, current.context, casePatient, caseFields), { signal: controller.signal, onQueuePosition: place => { if (analysisController.current === controller) setQueuePosition(place); }, onStage: event => { if (analysisController.current === controller) setStages(list => [...list, event]); } });
-      if (controller.signal.aborted || analysisController.current !== controller) return;
+      const analysis = await requestAadiAnalysis(composerCase(text, current.context, casePatient, caseFields), { ...requestOptions(controller), onStage: event => { if (isCurrentRequest(controller)) setStages(list => [...list, event]); } });
+      if (controller.signal.aborted || !isCurrentRequest(controller)) return;
       // The wait card leaves and the answer (with its document pane) arrives in one cross-fade, so the chat column's
       // change of width reads as one soft step instead of a jump. A cancel in the frame before the fade still wins.
       arriving = true;
       smooth(() => {
-        if (controller.signal.aborted || analysisController.current !== controller) return;
+        if (controller.signal.aborted || !isCurrentRequest(controller)) return;
         if (isNew) dispatch({ type: "encounter.add", encounter: { ...current, title: text.trim().slice(0, 48) } });
         dispatch({ type: "message.add", encounterId: current.id, messages: composerAadiMessages(analysis, text, selectedMode, state.reviewDefaults) });
         resetCaseFields();
@@ -184,7 +198,7 @@ function WorkspaceState({ principalId, onSignOut, userButton }: { principalId: s
   // confirmed: the doctor already chose where a mismatching case goes; fresh: it starts its own encounter, without a patient.
   function generate(typed = prompt, selectedMode = mode, useTemplate = true, local = false, fallback?: string, { confirmed = false, fresh = false } = {}) {
     const text = stripOpening(typed);
-    if (busy || analysisController.current || !text) return;
+    if (busy || hasRequest() || !text) return;
     const target = fresh ? undefined : encounter, targetPatient = fresh ? undefined : patient;
     if (!confirmed && target?.messages.length && caseMismatch(readCaseFields(text), knownCaseFields(target, targetPatient))) { setHeld({ encounterId: target.id, text, mode: selectedMode, useTemplate, local, fallback }); setPrompt(text); return; }
     setHeld(null);
@@ -212,7 +226,7 @@ function WorkspaceState({ principalId, onSignOut, userButton }: { principalId: s
 
   const output = (m: Message) => reviewedText(diagnosisContent(m), m.reviewStatus);
   const paneTools: PaneTools = {
-    onCopy: async (m) => { try { await navigator.clipboard.writeText(output(m)); notify("Dokumen disalin."); } catch { notify("Clipboard tidak tersedia. Gunakan Edit untuk memilih dan menyalin teks.", "error"); } },
+    onCopy: (m) => copyPaneText(() => output(m), "Dokumen disalin.", notify),
     onDownload: (m) => downloadText(output(m), downloadName(encounter?.title ?? "dokumen", m.createdAt)),
     onPrint: (m) => printDocument(document.getElementById("pane-body"), m.reviewStatus),
     pcare: (m) => pcareCopies(m, output(m)),
@@ -221,10 +235,14 @@ function WorkspaceState({ principalId, onSignOut, userButton }: { principalId: s
     onContext: () => openDialog("context"),
     onPatient: () => patient ? openDialog("patient", patient.id) : openDialog("encounter", encounter?.id),
     onSelect: (id: string) => { if (id !== encounter?.id) selectEncounter(id); },
-    // generate clears the composer; whatever the doctor was typing is put back.
-    onMakeTasks: (text: string) => { const typed = prompt; generate(text, "tasks", false); setPrompt(typed); },
+    onTasksChange: (tasks: NonNullable<Encounter["tasks"]>) => {
+      if (encounterId) dispatch({ type: "queue.update", encounterId, updates: { tasks }, at: new Date().toISOString() });
+    },
   };
-  const paneFor = (onClose: () => void) => encounter && <DocumentPane encounter={encounter} activeId={pane.activeId} onActive={(activeId) => setPane({ activeId })} overview={<EncounterOverview state={state} encounter={encounter} patient={patient} {...overviewActions}/>} tools={paneTools} onClose={onClose} dispatch={dispatch} onToast={notify} drafts={drafts} onDraft={setDraft}/>;
+  const paneContent = encounter && <DocumentPane encounter={encounter} activeId={reportId ?? pane.activeId} onActive={(activeId) => {
+    setReport({ encounterId, messageId: null });
+    setPane({ activeId });
+  }} overview={<EncounterOverview state={state} encounter={encounter} patient={patient} {...overviewActions}/>} tools={paneTools} onClose={closePane} dispatch={dispatch} onToast={notify} drafts={drafts} onDraft={setDraft}/>;
   const composerProps: ComponentProps<typeof Composer> = { prompt, onPrompt: updatePrompt, mode, onMode: changeMode, settings: state.settings, onModel: (model) => dispatch({ type: "settings.save", settings: { ...state.settings, model } }), context, onContext: () => openDialog("context"), onScribe: () => openDialog("scribe"), encounter, patientName: patient?.name, templates: state.templates ?? [], favorites: state.favorites ?? [], templateKey, onTemplate: chooseTemplate, onSubmit: () => generate(), busy, aadiEnabled: composerUsesAadi(mode, !!selectedTemplate), analysisError, analysisNoMatch, onCancelAnalysis: cancelAnalysis, onFallback: fallbackDraft,
     mismatch: heldHere && { onNew: () => generate(heldHere.text, heldHere.mode, heldHere.useTemplate, heldHere.local, heldHere.fallback, { confirmed: true, fresh: true }), onKeep: () => generate(heldHere.text, heldHere.mode, heldHere.useTemplate, heldHere.local, heldHere.fallback, { confirmed: true }) } };
 
@@ -244,19 +262,19 @@ function WorkspaceState({ principalId, onSignOut, userButton }: { principalId: s
         onCommands={() => openDialog("commands")}
         onFocus={() => smooth(() => { setMobileNavOpen(false); setFocusMode((value) => !value); })}
         onExport={() => downloadText(encounter?.messages.map((m) => reviewedText(diagnosisContent(m), m.reviewStatus)).join("\n\n---\n\n") ?? "", downloadName(encounter?.title ?? "encounter"))}
-        documentCount={documents.length} paneOpen={compact ? dialog === "document" : split} onPane={() => compact ? openDocument() : smooth(() => setPane({ open: !split }))}/>
+        hasPane={hasPane} paneOpen={compact ? dialog === "document" : split} onPane={() => split ? closePane() : openDocument()}/>
       <div className="workspace-body" data-split={split || undefined}>
         {!hasMessages ? <HomeView name={state.settings.name ?? ""} headline={headlineFor(visit)} pill={state.settings.environment ?? "Layanan primer"} composer={composerProps}/> : <>
           <div className="chat-column">
             <Conversation encounter={encounter} pendingQuestion={pendingQuestion} queuePosition={queuePosition} stages={stages} dispatch={dispatch} onToast={notify} onReuse={updatePrompt} onCancel={cancelAnalysis} onOpenDocument={openDocument}/>
             <ChatComposer composer={composerProps}/>
           </div>
-          {split && paneFor(() => smooth(() => setPane({ open: false })))}
+          {split && paneContent}
         </>}
       </div>
       {!hasMessages && <HomeFooter onLegal={(label) => { setDialogId(label); setDialog("legal"); }}/>}
     </main>
-    {compact && dialog === "document" && <Dialog title="Dokumen encounter" className="document-sheet" onClose={closeDialog}>{paneFor(closeDialog)}</Dialog>}
+    {compact && dialog === "document" && <Dialog title={reportId ? "Laporan analisis kasus" : "Encounter aktif"} className="document-sheet" onClose={closePane}>{paneContent}</Dialog>}
     {dialog === "commands" && <CommandPalette onKnowledge={(tab) => openDialog("knowledge", tab)} onQueue={() => openDialog("queue")} onTemplates={() => openDialog("templates")} state={state} onClose={closeDialog} onEncounter={selectEncounter} onPatient={(id) => openDialog("patient", id)} onMode={(next) => { changeMode(next); closeDialog(); requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus()); }} onNew={() => { startNew(); closeDialog(); }} onFocus={() => smooth(() => { setFocusMode((value) => !value); setMobileNavOpen(false); hideDialog(); })} onContext={() => openDialog("context")}/>}
     {toast && <div className={`toast ${toastError ? "is-error" : ""}`} role={toastError ? "alert" : "status"}>{toastError ? <CircleAlert size={15}/> : <Check size={15}/>}<span>{toast}</span><button aria-label="Tutup notifikasi" onClick={dismissToast}><X size={14}/></button></div>}
 

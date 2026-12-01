@@ -276,7 +276,7 @@
     },
     {
       "path": "scripts/transform.mjs",
-      "sha256": "2f607749bd9a8e788101ebc4a65a2112ee6b631433186e17901cb485778f4395"
+      "sha256": "db69e77ad04b63f35883e50f34498c2e71182287c32432e9273e41057576e37f"
     },
     {
       "path": "scripts/verify.mjs",
@@ -464,7 +464,7 @@
     },
     {
       "path": "scripts/site-assets.mjs",
-      "sha256": "141ca513984056c752523ede93c1dac147ca7cad18bd12e85144844bddd1d9f7"
+      "sha256": "efd2f963cdc71465a435c5361a386133fb5dc991af0658fd6738b5c0ec9acdc0"
     },
     {
       "path": "scripts/browser-assets.mjs",

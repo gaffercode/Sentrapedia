@@ -5,10 +5,12 @@ import { useRef, useState } from "react";
 import { printDocument } from "../lib/print";
 import { modes } from "../lib/drafts";
 import type { Message } from "../lib/workspace";
+import { AnalysisDocument } from "./analysis-document";
+import { analysisView } from "../lib/aadi/analysis-view";
 import { DocumentContent } from "./document-studio";
 import { freshAnswer } from "../lib/fresh-answer";
-import { diagnosisContent, doctorSummary, hasAadiSource, pipelineTrace } from "../lib/aadi/presentation";
-import { documentTitle, downloadName, workspaceDate } from "../lib/studio";
+import { diagnosisContent, hasAadiSource, pipelineTrace } from "../lib/aadi/presentation";
+import { documentDisplayTitle, downloadName, workspaceDate } from "../lib/studio";
 import { paneDocument } from "../lib/document-pane";
 import { reviewedText } from "../lib/normal-exam";
 
@@ -24,6 +26,7 @@ export function MessageCard({ message, onEdit, onToast, onReuse, onOpenDocument 
   const article = useRef<HTMLElement>(null);
   if (message.role === "user") return <div className="user-message"><div>{message.content}</div><button className="icon-button" aria-label="Gunakan kembali prompt" title="Gunakan kembali prompt" onClick={() => onReuse(message.content)}><RotateCcw size={13}/></button></div>;
   const aadi = hasAadiSource(message);
+  const structured = aadi && analysisView(message) !== null;
   const trace = aadi ? pipelineTrace(message) : [];
   const content = diagnosisContent(message);
   // What copy and download carry: the stored text, with the auto-normal marker hidden once reviewed (D10).
@@ -34,10 +37,11 @@ export function MessageCard({ message, onEdit, onToast, onReuse, onOpenDocument 
     try { await navigator.clipboard.writeText(output); onToast("Jawaban disalin."); } catch { onToast("Clipboard tidak tersedia. Pilih teks jawaban lalu salin secara manual.", "error"); }
   }
   return <article ref={article} className="assistant-message" data-reveal={fresh || undefined}>
-    {/* A document lives in the pane; the chat keeps one line and a card that opens it. */}
     {paneDocument(message) ? <>
-      {aadi ? <div className="doctor-summary">{doctorSummary(content).map((line, index) => { const at = line.indexOf(":"); return <p key={index}>{at > 0 ? <><strong>{line.slice(0, at + 1)}</strong>{line.slice(at + 1)}</> : line}</p>; })}</div> : <p className="document-line">{`Template ${modeName} disusun dari teks Anda, tanpa analisis AI.`}</p>}
-      <button type="button" className="document-card" onClick={() => onOpenDocument(message.id)}><span><strong>{aadi ? "Analisis kasus" : documentTitle(content).replace(/^# /, "") || modeName}</strong><small>{workspaceDate(message.createdAt)}</small></span></button>
+      {aadi ? <div className="inline-analysis">
+        {structured ? <AnalysisDocument message={message} citePrefix={`chat-cite-${message.id}`}/> : <><h2>Laporan Analisis Kasus Klinis</h2><DocumentContent content={content} onEdit={onEdit} clinical hideTitle/></>}
+      </div> : <p className="document-line">{`Template ${modeName} disusun dari teks Anda, tanpa analisis AI.`}</p>}
+      <button type="button" className="document-card" onClick={() => onOpenDocument(message.id)}><span><strong>{aadi ? "Analisis kasus" : documentDisplayTitle(content) || modeName}</strong><small>{workspaceDate(message.createdAt)}</small></span></button>
       {trace.length > 0 && <details className="pipeline-trace"><summary>Jejak analisis</summary><ol>{trace.map((step, index) => <li key={index}>{step.stage} · {step.ms} ms{step.ok ? "" : " · gagal"}</li>)}</ol></details>}
     </> : <>
       <DocumentContent content={content} onEdit={onEdit}/>

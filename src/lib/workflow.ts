@@ -7,6 +7,8 @@ export interface PersonalTemplate { id: string; name: string; mode: ModeId; sect
 export interface ReviewItem { id: string; label: string; required: boolean; checked: boolean; target: string }
 export interface Revision { id: string; content: string; savedAt: string; name: string; reason: "edit" | "restore" }
 export interface WorkTask { id: string; text: string; done: boolean }
+export const taskLimit = 50;
+export const taskTextLimit = 300;
 export type WorkStatus = "active" | "review" | "done";
 export const workLabels: Record<WorkStatus, string> = { active: "Sedang dikerjakan", review: "Perlu ditinjau", done: "Selesai" };
 export const defaultReviewItems: ReviewItem[] = [
@@ -70,7 +72,7 @@ export function cleanWorkflowEncounter(encounter: Encounter): Encounter {
   if (!["active", "review", "done"].includes(clean.workStatus ?? "")) delete clean.workStatus;
   if (typeof clean.pinned !== "boolean") delete clean.pinned;
   if (!date(clean.updatedAt)) delete clean.updatedAt;
-  if (clean.tasks !== undefined) clean.tasks = Array.isArray(clean.tasks) ? clean.tasks.filter((t): t is WorkTask => record(t) && text(t.id, 100) && text(t.text, 300) && !!t.text.trim() && typeof t.done === "boolean").slice(0, 50).map((t) => ({ id: t.id, text: t.text, done: t.done })) : [];
+  if (clean.tasks !== undefined) clean.tasks = Array.isArray(clean.tasks) ? clean.tasks.filter((t): t is WorkTask => record(t) && text(t.id, 100) && text(t.text, taskTextLimit) && !!t.text.trim() && typeof t.done === "boolean").slice(0, taskLimit).map((t) => ({ id: t.id, text: t.text, done: t.done })) : [];
   return clean;
 }
 export function cleanWorkflowState(state: Workspace): Workspace {

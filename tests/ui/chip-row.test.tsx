@@ -110,8 +110,14 @@ describe("chip row", () => {
     const onTemplate = vi.fn();
     render(<Composer {...composerProps({ onTemplate, prompt: "/", templates: [{ id: "t1", name: "QA SOAP pribadi", mode: "clinic", sections: [], instructions: "" }] })}/>);
     const picker = within(screen.getByRole("listbox", { name: "Pilih templat" }));
-    expect(picker.getByRole("group", { name: "Mode" })).toBeTruthy();
-    expect(picker.getAllByRole("option")).toHaveLength(modes.length + 1);
+    const modeGroup = within(picker.getByRole("group", { name: "Mode" }));
+    expect(modeGroup.getAllByRole("option").map((option) => option.querySelector("strong")?.textContent)).toEqual([
+      "Anamnesis (HPI)", "Catatan Klinis (SOAP)", "Diagnosis Banding (DDx)", "Asesmen dan Rencana (A&P)",
+      "Catatan Scribe", "Pemeriksaan Penunjang", "Pengodean Diagnosis (ICD-10)", "Catatan Penyakit Kronis",
+      "Pemantauan Klinis", "Ringkasan Kunjungan", "Edukasi Pasien", "Catatan Konsultasi Telepon",
+      "Daftar Tugas Klinis", "Surat Rujukan", "Telaah Rujukan", "Serah Terima Klinis (SBAR)",
+      "Pertanyaan Klinis (PICO)", "Persetujuan Penjaminan (Prior Authorization)",
+    ]);
     expect(picker.getByRole("group", { name: "Templat pribadi" })).toBeTruthy();
     fireEvent.click(picker.getByRole("option", { name: /QA SOAP pribadi/ }));
     expect(onTemplate).toHaveBeenCalledWith("template:t1");
@@ -127,6 +133,23 @@ describe("chip row", () => {
     expect(onPrompt).toHaveBeenCalledWith("");
   });
 
+  it.each(["/cLiNiC", "/sOaP"])("filters slash results for %s and keeps matching favorites in saved order", (prompt) => {
+    render(<Composer {...composerProps({
+      prompt,
+      templates: [{ id: "t1", name: "SOAP Clinic QA", mode: "clinic", sections: [], instructions: "" }],
+      favorites: ["template:t1", "mode:ddx", "mode:clinic"],
+    })}/>);
+
+    const picker = within(screen.getByRole("listbox", { name: "Pilih templat" }));
+    const groups = picker.getAllByRole("group");
+    expect(groups.map((group) => group.getAttribute("aria-label"))).toEqual(["Favorit", "Mode", "Templat pribadi"]);
+    expect(groups.map((group) => within(group).getAllByRole("option").map((option) => option.querySelector("strong")?.textContent))).toEqual([
+      ["SOAP Clinic QA", "Catatan Klinis (SOAP)"],
+      ["Catatan Klinis (SOAP)"],
+      ["SOAP Clinic QA"],
+    ]);
+  });
+
   it("arrow keys move through the slash picker and Enter picks, Escape closes it", () => {
     const onMode = vi.fn();
     render(<Composer {...composerProps({ onMode, prompt: "/" })}/>);
@@ -140,6 +163,80 @@ describe("chip row", () => {
     fireEvent.change(box, { target: { value: "/d" } });
     fireEvent.keyDown(box, { key: "Escape" });
     expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("keeps the active slash option aligned with its row across groups", () => {
+    const onTemplate = vi.fn(), onSubmit = vi.fn();
+    render(<Composer {...composerProps({
+      prompt: "/sOaP", onTemplate, onSubmit,
+      templates: [
+        { id: "first", name: "SOAP Pertama", mode: "clinic", sections: [], instructions: "" },
+        { id: "second", name: "SOAP Kedua", mode: "clinic", sections: [], instructions: "" },
+      ],
+      favorites: ["template:first", "mode:clinic"],
+    })}/>);
+
+    const box = screen.getByRole("textbox", { name: "Pertanyaan atau catatan klinis" });
+    const picker = within(screen.getByRole("listbox", { name: "Pilih templat" }));
+    const order = [
+      ...within(picker.getByRole("group", { name: "Favorit" })).getAllByRole("option"),
+      within(picker.getByRole("group", { name: "Mode" })).getByRole("option", { name: /Catatan Klinis \(SOAP\)/ }),
+      ...within(picker.getByRole("group", { name: "Templat pribadi" })).getAllByRole("option"),
+    ];
+    expect(order).toHaveLength(5);
+    expect(new Set(order.map((option) => option.id)).size).toBe(order.length);
+    expect(box.getAttribute("aria-activedescendant")).toBe(order[0].id);
+    expect(picker.getByRole("option", { selected: true })).toBe(order[0]);
+
+    for (const option of order.slice(1)) {
+      fireEvent.keyDown(box, { key: "ArrowDown" });
+      expect(box.getAttribute("aria-activedescendant")).toBe(option.id);
+      expect(picker.getByRole("option", { selected: true })).toBe(option);
+    }
+
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(onTemplate.mock.calls).toEqual([["template:second"]]);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  describe.each([
+    { action: "Enter", activate: (box: HTMLElement) => fireEvent.keyDown(box, { key: "Enter" }) },
+    { action: "Buat draf", activate: () => fireEvent.click(screen.getByRole("button", { name: "Buat draf" })) },
+  ])("slash picker via $action", ({ activate }) => {
+    it("chooses the active template and clears the query without submitting a note", () => {
+      const onTemplate = vi.fn(), onPrompt = vi.fn(), onSubmit = vi.fn();
+      render(<Composer {...composerProps({
+        prompt: "/qa-parity", onTemplate, onPrompt, onSubmit,
+        templates: [
+          { id: "first", name: "QA-Parity Pertama", mode: "clinic", sections: [], instructions: "" },
+          { id: "second", name: "QA-Parity Kedua", mode: "clinic", sections: [], instructions: "" },
+        ],
+      })}/>);
+      const box = screen.getByLabelText("Pertanyaan atau catatan klinis");
+      fireEvent.keyDown(box, { key: "ArrowDown" });
+
+      activate(box);
+
+      expect(onTemplate.mock.calls).toEqual([["template:second"]]);
+      expect(onPrompt.mock.calls).toEqual([[""]]);
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect(screen.queryByRole("listbox", { name: "Pilih templat" })).toBeNull();
+    });
+
+    it("keeps the picker open without selecting or submitting when no option matches", () => {
+      const onChoose = vi.fn(), onPrompt = vi.fn(), onSubmit = vi.fn();
+      render(<Composer {...composerProps({
+        prompt: "/zz-parity-no-match", onMode: onChoose, onTemplate: onChoose, onPrompt, onSubmit,
+      })}/>);
+
+      activate(screen.getByLabelText("Pertanyaan atau catatan klinis"));
+
+      const picker = within(screen.getByRole("listbox", { name: "Pilih templat" }));
+      expect(picker.getByText("Tidak ada templat yang cocok.")).toBeTruthy();
+      expect(onChoose).not.toHaveBeenCalled();
+      expect(onPrompt).not.toHaveBeenCalled();
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
   });
 
   it("no intent tabs, quick-action label, Templat lain or slash hint remain", () => {

@@ -221,6 +221,11 @@ describe("mode openings and the chip shortlist", () => {
     expect(stripOpening(`${opening("clinic")}\nLaki-laki 45 tahun, demam 3 hari`)).toBe("Laki-laki 45 tahun, demam 3 hari");
     expect(stripOpening("demam 3 hari. Susun catatan SOAP dari kasus berikut:")).toBe("demam 3 hari. Susun catatan SOAP dari kasus berikut:");
   });
+  it("preserves composer whitespace when swapping an opening and trims the case on submit", () => {
+    const prompt = "Susun catatan SOAP dari kasus berikut:\r\n\r\n  Keluhan sintetis\r\nCatatan tambahan  ";
+    expect(withOpening(prompt, "ddx")).toBe("Susun diagnosis banding untuk kasus berikut:\n\r\n  Keluhan sintetis\r\nCatatan tambahan  ");
+    expect(stripOpening(prompt)).toBe("Keluhan sintetis\r\nCatatan tambahan");
+  });
   it("opening alone is not a case", () => {
     const opening = (id: string) => modes.find((m) => m.id === id)!.opening;
     expect(stripOpening(`${opening("ddx")}\n  `)).toBe("");

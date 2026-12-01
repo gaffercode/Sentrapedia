@@ -11,6 +11,19 @@ export function paneOpensFor(encounter?: Pick<Encounter, "messages">): boolean {
   return paneDocuments(encounter).length > 0;
 }
 
+export async function copyPaneText(
+  readText: () => string,
+  done: string,
+  notify: (text: string, tone?: "error") => void,
+): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(readText());
+    notify(done);
+  } catch {
+    notify("Clipboard tidak tersedia. Gunakan Edit untuk memilih dan menyalin teks.", "error");
+  }
+}
+
 // The editor toolbar: bold and italic wrap the selection (an empty one leaves the caret between the marks); a heading
 // prefixes the line the selection starts on, a list item every selected line. A line already marked is left as it is.
 const wraps = { bold: "**", italic: "*" } as const;

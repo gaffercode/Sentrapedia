@@ -16,15 +16,21 @@ export function shortcutFor(event: Pick<KeyboardEvent, "key" | "ctrlKey" | "meta
   return null;
 }
 
+function keepUnreadableBackup(storage: Pick<Storage, "setItem">, key: string, raw: string) {
+  try {
+    storage.setItem(key, raw);
+  } catch {
+    // If storage has no room for a second copy, the caller still holds the original bytes.
+  }
+}
+
 /**
  * Reads the saved workspace. Saved text that fails validation is copied to `unreadableKey` (when it fits) and returned
  * so it can be downloaded instead of lost; an earlier unreadable copy stays on offer. Throws when storage is unavailable.
  */
 export function restoreFromStorage(storage: Pick<Storage, "getItem" | "setItem">, keys: WorkspaceStorageKeys = { storageKey, unreadableKey }): { workspace: Workspace; unreadable: string | null; notice: string | null } {
   const loaded = loadWorkspace(storage.getItem(keys.storageKey));
-  if (loaded.unreadable) {
-    try { storage.setItem(keys.unreadableKey, loaded.unreadable); } catch { /* no room for a second copy: the copy in memory stays downloadable until reload */ }
-  }
+  if (loaded.unreadable) keepUnreadableBackup(storage, keys.unreadableKey, loaded.unreadable);
   return {
     workspace: loaded.workspace,
     unreadable: loaded.unreadable ?? storage.getItem(keys.unreadableKey),
@@ -41,7 +47,7 @@ export async function restoreEncrypted(storage: Pick<Storage, "getItem" | "setIt
   const { lock, plaintext } = await openWorkspace(passphrase, raw);
   const workspace = parseWorkspace(plaintext);
   if (workspace) return { workspace, lock, unreadable: storage.getItem(keys.unreadableKey), notice: null };
-  try { storage.setItem(keys.unreadableKey, raw); } catch { /* no room for a second copy: the ciphertext stays in place */ }
+  keepUnreadableBackup(storage, keys.unreadableKey, raw);
   return { workspace: emptyWorkspace, lock, unreadable: raw, notice: "Workspace terenkripsi tidak dapat dibaca. Datanya disimpan sebagai cadangan terenkripsi dan dapat diunduh dari menu Workspace." };
 }
 
