@@ -9,6 +9,7 @@
   "scripts": {
     "postinstall": "node scripts/install-aadi.mjs && node scripts/install-theoracle-model.mjs && npm --prefix apps/site run install:check",
     "dev": "node scripts/run-system.mjs dev",
+    "demo": "node scripts/run-system.mjs demo",
     "build": "node scripts/build-system.mjs && npm --prefix apps/site run build",
     "start": "node scripts/run-system.mjs start",
     "system:check": "node scripts/run-system.mjs check",

@@ -24,6 +24,23 @@ const limitsOf = (overrides: Partial<Parameters<typeof createAnalysisLimits>[0]>
   return { store, events, limits: createAnalysisLimits({ store, quota: "2", dailyBudgetUsd: 1, holdUsd: 0.2, now: () => new Date("2026-11-17T03:00:00Z"), log: entry => events.push(entry), ...overrides }) };
 };
 
+it("accepts the request byte limit and rejects one more byte before calling the engine", async () => {
+  let calls = 0;
+  const gateway = createAadiGateway({
+    log: () => undefined,
+    token: "test",
+    fetchFn: async () => { calls++; return Response.json(result(0.01)); },
+  });
+  const json = JSON.stringify({ case: { ...caseData, chiefComplaint: "Keluhan sintetis dengan é" } });
+  const body = json + " ".repeat(32768 - new TextEncoder().encode(json).length);
+
+  expect((await gateway.step(new Request(post(), { body }))).status).toBe(200);
+  const oversized = await gateway.step(new Request(post(), { body: body + " " }));
+  expect(oversized.status).toBe(400);
+  expect(await code(oversized)).toBe("INPUT");
+  expect(calls).toBe(1);
+});
+
 describe("one analysis per person, others wait in line", () => {
   it("refuses a second analysis from the person whose first is still running", async () => {
     const { fetchFn, releases } = hanging();

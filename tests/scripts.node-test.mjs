@@ -163,7 +163,7 @@ test("standalone build copies AADI, the TheOracle model, the sample catalogue, t
   // The copied launcher and installer resolve all their imports inside the standalone output.
   const launcher = await run(join(output, "scripts/run-system.mjs"), ["bogus"]);
   assert.equal(launcher.code, 1);
-  assert.equal(launcher.stderr.trim(), "Gunakan dev, start, standalone, atau check.");
+  assert.equal(launcher.stderr.trim(), "Gunakan dev, demo, start, standalone, atau check.");
   const installer = await run(join(output, "scripts/install-aadi.mjs"), [], { env: { ...process.env, SENTRAPEDIA_SKIP_AADI: "1" } });
   assert.equal(installer.code, 0, installer.stderr);
   assert.match(installer.stderr, /instalasi AADI dilewati/);

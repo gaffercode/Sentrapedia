@@ -218,14 +218,18 @@ describe("workspace UI smoke tests", () => {
       vi.advanceTimersByTime(12000);
     });
 
-    // The answer is the analysis in Glass's shape in the document pane: the diagnosis tiers, next steps, the therapy
-    // through the dose gate, and the guideline passages as numbered cards.
+    // The inline report carries the gated analysis and citations; its document pane opens on demand.
     expect(screen.getAllByText(/Pneumonia/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Amoxicillin/i).length).toBeGreaterThan(0);
-    const pane = within(screen.getByRole("tabpanel"));
-    expect(screen.getByRole("tab", { name: /Analisis kasus/ }).getAttribute("aria-selected")).toBe("true");
+    const conversation = within(screen.getByLabelText("Percakapan Encounter"));
+    expect(conversation.getByRole("heading", { name: "Laporan Analisis Kasus Klinis" })).toBeTruthy();
+    expect(conversation.getByRole("region", { name: "Kutipan pedoman" })).toBeTruthy();
+    expect(screen.queryByRole("tabpanel")).toBeNull();
+    fireEvent.click(conversation.getByRole("button", { name: /Analisis kasus/ }));
+    const pane = within(screen.getByRole("region", { name: "LAPORAN ANALISIS KASUS KLINIS" }));
+    expect(screen.queryByRole("tab", { name: /Analisis kasus/ })).toBeNull();
     expect(screen.queryByRole("navigation", { name: "Bagian analisis kasus" })).toBeNull();
-    expect(pane.getAllByRole("heading", { level: 3 }).map(h => h.textContent)).toEqual(["Pembahasan kasus", "Kemungkinan utama", "Alternatif", "Jangan terlewat", "Langkah diagnostik berikutnya", "Rencana tata laksana", "Edukasi dan tindak lanjut", "Kutipan pedoman"]);
+    expect(pane.getAllByRole("heading", { level: 3 }).map(h => h.textContent)).toEqual(["01. Ringkasan Klinis", "02. Gambaran Klinis", "03. Asesmen Klinis", "04. Penalaran Diagnostik", "05. Tanda Bahaya dan Keselamatan Klinis", "06. Rencana Pemeriksaan Diagnostik", "07. Strategi Tata Laksana", "08. Telaah Obat dan Keamanan Terapi", "09. Komunikasi dan Edukasi Pasien", "10. Tindak Lanjut dan Pemantauan", "11. BUKTI & RUJUKAN KLINIS", "12. Simpulan Klinis"]);
     // The unsupported dose (1x1000mg) is not shown; its line is marked by the gate and carries the dose check.
     expect(screen.queryByText(/1x1000mg/i)).toBeNull();
     const gated = [...document.querySelectorAll<HTMLElement>(".analysis-regimen li[data-gate]")];
@@ -245,11 +249,11 @@ describe("workspace UI smoke tests", () => {
       await Promise.resolve();
     });
 
-    // Assert that encounter and draft are restored: the chat summary, and the pane on the same tab.
+    // The full report is restored inside the conversation.
     expect(screen.getAllByText(/Pneumonia/i).length).toBeGreaterThan(0);
     expect(screen.queryByText(/1x1000mg/i)).toBeNull();
-    expect(document.querySelectorAll(".doctor-summary p")).toHaveLength(5);
-    expect(screen.getByRole("tab", { name: /Analisis kasus/ }).getAttribute("aria-selected")).toBe("true");
+    expect(within(screen.getByLabelText("Percakapan Encounter")).getByRole("heading", { name: "Laporan Analisis Kasus Klinis" })).toBeTruthy();
+    expect(screen.queryByRole("tabpanel")).toBeNull();
   });
 
   it("a SOAP draft made after a chip does not carry the chip sentence", async () => {
@@ -390,6 +394,31 @@ describe("workspace UI smoke tests", () => {
     fireEvent.click(closeBtn);
 
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("matches command categories and labels with a trimmed, case-insensitive query", async () => {
+    render(<WorkspaceApp principalId="user_test"/>);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Buka pusat perintah" }));
+    const query = screen.getByRole("combobox", { name: "Cari perintah" });
+    const results = within(screen.getByRole("listbox", { name: "Hasil perintah" }));
+
+    fireEvent.change(query, { target: { value: "  aKsi  " } });
+    expect(results.getAllByRole("option")).toEqual([
+      results.getByRole("option", { name: /Antrean kerja$/ }),
+      results.getByRole("option", { name: /Templat dan favorit$/ }),
+      results.getByRole("option", { name: /Encounter baru$/ }),
+      results.getByRole("option", { name: /Ubah Focus Mode$/ }),
+      results.getByRole("option", { name: /Edit konteks Encounter$/ }),
+    ]);
+
+    fireEvent.change(query, { target: { value: "  pUsTaKa kLiNiS cARi  " } });
+    expect(results.getAllByRole("option")).toEqual([
+      results.getByRole("option", { name: /Cari penyakit$/ }),
+    ]);
   });
 
   it("opens command palette on Ctrl+J and ignores Ctrl+J while dialog is open", async () => {

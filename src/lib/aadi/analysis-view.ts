@@ -1,7 +1,8 @@
+import { readAadiSource, readStoredCase } from "./stored-source";
 import type { AadiResult } from "./contract";
 import type { CaseState } from "./types";
 import type { Message } from "../workspace";
-import { aadiDraft, aadiFocus, caseHistory, differentialStatus, dispositionText, educationLines, regimenLine, storedCase, theOracleCitations, theOracleReferenceItems, vitalLabels, type AadiFocus, type TheOracleReferenceItem } from "./presentation";
+import { aadiDraft, aadiFocus, caseHistory, differentialStatus, dispositionText, educationLines, regimenLine, theOracleCitations, theOracleReferenceItems, vitalLabels, type AadiFocus, type TheOracleReferenceItem } from "./presentation";
 import { applyTherapyGate, gateEvidence, unstrength, validGate, type EvidenceGateReport, type GateStatus } from "../theoracle-evidence-gate";
 
 /** The stored engine result in Glass's differential shape; a view, never a second source of truth. */
@@ -20,9 +21,9 @@ const tierTitles = { likely: "Kemungkinan utama", alternatives: "Alternatif", ca
 /** `null` for a local draft, a legacy answer without a stored result, or an AADI answer the doctor has edited: those
  *  render as the markdown they are, so an edit is never hidden behind stale structure. */
 export function analysisView(message: Pick<Message, "sourceText" | "content" | "mode"> & Partial<Pick<Message, "originalContent">>): AnalysisView | null {
-  const stored = storedCase(message);
-  if (!stored) return null;
-  const source = JSON.parse(message.sourceText!) as { traceId?: unknown; createdAt?: unknown; grounding?: unknown; therapyGrounding?: unknown; evidenceGate?: unknown };
+  const source = readAadiSource(message.sourceText);
+  const stored = readStoredCase(source);
+  if (!source || !stored) return null;
   const focus = message.mode ? aadiFocus(message.mode) : undefined;
   const storedGate = validGate(source.evidenceGate) ? source.evidenceGate : undefined;
   const traceId = typeof source.traceId === "string" ? source.traceId : "", createdAt = typeof source.createdAt === "string" ? source.createdAt : "";

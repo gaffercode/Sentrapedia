@@ -15,13 +15,16 @@ import { useDictation } from "./use-dictation";
 
 interface Props { prompt: string; onPrompt: (value: string) => void; mode: ModeId; onMode: (mode: ModeId) => void; settings: Settings; onModel: (model: Settings["model"]) => void; context: string; onContext: () => void; onScribe: () => void; encounter?: Pick<Encounter, "messages">; patientName?: string; templates: PersonalTemplate[]; favorites: string[]; templateKey: string | null; onTemplate: (key: string) => void; onSubmit: () => void; busy: boolean; aadiEnabled?: boolean; analysisError?: string; analysisNoMatch?: boolean; onCancelAnalysis?: () => void; onFallback?: () => void; mismatch?: { onNew: () => void; onKeep: () => void } | null }
 
-const modeLabel = (id: ModeId) => modes.find((item) => item.id === id)!.label;
+const builtInSlashOptions = [...new Set(modeCategories.flatMap((group) => group.modes))].map((id) => {
+  const label = modes.find((item) => item.id === id)!.label;
+  return { key: `mode:${id}`, label, hint: `/${id} · ${modeKindLabel[modeKind(id)]}`, search: `${id} ${label}` };
+});
 
 /** The `/` picker's rows for what follows the slash: favourites first when any exist, then every mode (in the order of Chief's template pack), then personal templates. */
 function slashGroups(query: string, templates: PersonalTemplate[], favorites: string[]) {
   const needle = query.toLowerCase();
   const all = [
-    ...[...new Set(modeCategories.flatMap((group) => group.modes))].map((id) => ({ key: `mode:${id}`, label: modeLabel(id), hint: `/${id} · ${modeKindLabel[modeKind(id)]}`, search: `${id} ${modeLabel(id)}` })),
+    ...builtInSlashOptions,
     ...templates.map((item) => ({ key: `template:${item.id}`, label: item.name, hint: "", search: item.name })),
   ].filter((option) => option.search.toLowerCase().includes(needle));
   return [
@@ -43,6 +46,10 @@ export function Composer(props: Props) {
   // Dictation adds each phrase to what is already written; switching mode never clears the text.
   const dictation = useDictation(props.settings.language, (text) => props.onPrompt(`${props.prompt}${props.prompt && !/\s$/.test(props.prompt) ? " " : ""}${text}`));
   function choose(key: string) { if (key.startsWith("mode:")) props.onMode(key.slice(5) as ModeId); else props.onTemplate(key); props.onPrompt(props.prompt.replace(/^\/[^\s]*\s?/, "")); setSlashClosed(true); }
+  function chooseActiveOption() {
+    const option = options[slashIndex];
+    if (option) choose(option.key);
+  }
   // A guide chip or a mode chip changes the text and leaves the caret after it.
   const box = useRef<HTMLTextAreaElement>(null);
   const place = (caret: number) => requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(caret, caret); });
@@ -53,12 +60,12 @@ export function Composer(props: Props) {
     if (slashOpen) {
       if (e.key === "Escape") { e.preventDefault(); setSlashClosed(true); return; }
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); const next = Math.max(0, Math.min(options.length - 1, slashIndex + (e.key === "ArrowDown" ? 1 : -1))); setSlashIndex(next); document.getElementById(`${pickerId}-${next}`)?.scrollIntoView({ block: "nearest" }); return; }
-      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (options[slashIndex]) choose(options[slashIndex].key); return; }
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); chooseActiveOption(); return; }
     }
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (props.prompt.trim()) props.onSubmit(); }
   }
 
-  return <div className="composer-area"><form className={`composer ${props.busy ? "is-busy" : ""}`} aria-busy={props.busy} onSubmit={(event) => { event.preventDefault(); if (slashOpen) { if (options[slashIndex]) choose(options[slashIndex].key); } else props.onSubmit(); }}>
+  return <div className="composer-area"><form className={`composer ${props.busy ? "is-busy" : ""}`} aria-busy={props.busy} onSubmit={(event) => { event.preventDefault(); if (slashOpen) chooseActiveOption(); else props.onSubmit(); }}>
     <textarea ref={box} aria-label="Pertanyaan atau catatan klinis" placeholder={composerPlaceholder(props.mode)} value={props.prompt} onChange={(e) => { props.onPrompt(e.target.value); setSlashClosed(false); setSlashIndex(0); }} aria-controls={slashOpen ? pickerId : undefined} aria-activedescendant={slashOpen && options[slashIndex] ? `${pickerId}-${slashIndex}` : undefined} rows={2} maxLength={30000} onKeyDown={onKeyDown}/>
     <div className="composer-toolbar"><div className="composer-tools-left">
       <button type="button" className="button" title="Mulai Scribe" disabled={props.busy} onClick={props.onScribe}><AudioLines size={15}/><span className="button-label">Mulai Scribe</span></button>
@@ -79,6 +86,20 @@ export function Composer(props: Props) {
     {props.aadiEnabled && props.analysisError && props.analysisNoMatch && <div className="composer-analysis"><div className="form-warning no-evidence" role="alert"><strong>Tidak ada bukti di Oracle</strong><p>{props.analysisError}</p><p>Tanpa kutipan pedoman yang relevan, Sentrapedia tidak menyusun diagnosis atau terapi. Perjelas keluhan utama atau tambahkan temuan klinis, lalu analisis lagi.</p>{props.prompt.trim() && !props.busy && props.onFallback && <div className="form-warning-actions"><button type="button" className="button" onClick={props.onFallback}>Susun draf SOAP lokal</button></div>}</div></div>}
     {props.aadiEnabled && props.analysisError && !props.analysisNoMatch && <div className="composer-analysis"><div className="form-warning" role="alert"><p className="form-warning-message">{props.analysisError}</p>{props.prompt.trim() && !props.busy && <div className="form-warning-actions"><button type="button" className="button" onClick={props.onSubmit}>Coba lagi</button>{props.onFallback && <button type="button" className="button" onClick={props.onFallback}>Susun draf SOAP lokal</button>}</div>}</div></div>}
     {/* Options are the rows themselves: focus stays in the textarea, which points at the active row. */}
-    {slashOpen && <div className="slash-picker" id={pickerId} role="listbox" aria-label="Pilih templat">{groups.map((group, g) => <div key={group.label} role="group" aria-label={group.label}><span className="slash-label" aria-hidden="true">{group.label}</span>{group.options.map((item, i) => { const at = groups.slice(0, g).reduce((n, earlier) => n + earlier.options.length, 0) + i; return <div role="option" aria-selected={slashIndex === at} id={`${pickerId}-${at}`} key={`${group.label}-${item.key}`} onPointerDown={(event) => event.preventDefault()} onClick={() => choose(item.key)}><strong>{item.label}</strong>{item.key === current ? <Check size={14} aria-label="dipakai"/> : item.hint && <span>{item.hint}</span>}</div>; })}</div>)}{!options.length && <p>Tidak ada templat yang cocok.</p>}</div>}
+    {slashOpen && <div className="slash-picker" id={pickerId} role="listbox" aria-label="Pilih templat">
+      {groups.map((group, groupIndex) => {
+        const groupStart = groups.slice(0, groupIndex).reduce((total, earlier) => total + earlier.options.length, 0);
+        return <div key={group.label} role="group" aria-label={group.label}>
+          <span className="slash-label" aria-hidden="true">{group.label}</span>
+          {group.options.map((item, i) => {
+            const at = groupStart + i;
+            return <div role="option" aria-selected={slashIndex === at} id={`${pickerId}-${at}`} key={`${group.label}-${item.key}`} onPointerDown={(event) => event.preventDefault()} onClick={() => choose(item.key)}>
+              <strong>{item.label}</strong>{item.key === current ? <Check size={14} aria-label="dipakai"/> : item.hint && <span>{item.hint}</span>}
+            </div>;
+          })}
+        </div>;
+      })}
+      {!options.length && <p>Tidak ada templat yang cocok.</p>}
+    </div>}
   </div>;
 }

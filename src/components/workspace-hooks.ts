@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Dispatch } from "react";
 import { initialWorkspace, type Workspace, type WorkspaceAction } from "../lib/workspace";
-import type { WorkspaceStorageKeys } from "../lib/workspace-storage";
+import { workspaceConflictMessage, WorkspaceChanged, withWorkspaceStorageLock, writeWorkspaceIfCurrent, type WorkspaceStorageKeys } from "../lib/workspace-storage";
 import { restoreEncrypted, restoreFromStorage } from "../lib/workspace-session";
 import { saveEncryptedWorkspace, saveLocalWorkspace } from "../lib/workflow";
 import { createLock, isEnvelope, openWorkspace, sealWorkspace, WrongPassphrase, type WorkspaceLock } from "../lib/workspace-crypto";
@@ -25,13 +25,6 @@ export function useToast() {
 
 /** D5: an unlocked encrypted workspace locks after 30 minutes without input. */
 export const idleLockMs = 30 * 60_000;
-const conflictMessage = "Workspace berubah di tab lain. Perubahan di tab ini belum tersimpan. Ekspor backup dari profil workspace sebelum memuat ulang.";
-class WorkspaceChanged extends Error {}
-
-async function withStorageLock(key: string, work: () => void | Promise<void>): Promise<void> {
-  if (navigator.locks) await navigator.locks.request(key, work);
-  else await work();
-}
 
 const inputEvents = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
 
@@ -88,8 +81,7 @@ export function useWorkspacePersistence(state: Workspace, dispatch: Dispatch<Wor
     return () => { mounted = false; writable.current = false; };
   }, [notify, dispatch, storageKey, unreadableKey]);
   const writeIfCurrent = useCallback((raw: string) => {
-    if (localStorage.getItem(storageKey) !== lastStored.current) throw new WorkspaceChanged(conflictMessage);
-    localStorage.setItem(storageKey, raw);
+    writeWorkspaceIfCurrent(localStorage, storageKey, lastStored.current, raw);
     lastStored.current = raw;
   }, [storageKey]);
 
@@ -100,7 +92,7 @@ export function useWorkspacePersistence(state: Workspace, dispatch: Dispatch<Wor
     const n = ++saveSeq.current;
     const held = lock.current;
     const isLatest = () => n === saveSeq.current && lock.current === held;
-    const saving = withStorageLock(storageKey, async () => {
+    const saving = withWorkspaceStorageLock(storageKey, async () => {
       if (!isLatest()) return;
       if (!held) {
         let current: string | null = null;
@@ -115,7 +107,7 @@ export function useWorkspacePersistence(state: Workspace, dispatch: Dispatch<Wor
       const error = held
         ? await saveEncryptedWorkspace(state, raw => sealWorkspace(held, raw), write, isLatest)
         : saveLocalWorkspace(state, write);
-      queueMicrotask(() => { if (isLatest()) setStorageError(conflict ? conflictMessage : error ?? ""); });
+      queueMicrotask(() => { if (isLatest()) setStorageError(conflict ? workspaceConflictMessage : error ?? ""); });
     });
     pendingSave.current = saving;
     void saving.catch(() => { if (isLatest()) setStorageError("Perubahan belum tersimpan. Ekspor backup dari profil workspace."); });
@@ -126,7 +118,7 @@ export function useWorkspacePersistence(state: Workspace, dispatch: Dispatch<Wor
     try {
       const raw = localStorage.getItem(storageKey);
       const restored = await restoreEncrypted(localStorage, { storageKey, unreadableKey }, passphrase);
-      if (localStorage.getItem(storageKey) !== raw) return conflictMessage;
+      if (localStorage.getItem(storageKey) !== raw) return workspaceConflictMessage;
       lastStored.current = raw;
       lastSaved.current = restored.workspace;
       setStorageError("");
@@ -156,7 +148,7 @@ export function useWorkspacePersistence(state: Workspace, dispatch: Dispatch<Wor
     if (!writable.current) throw new Error("Workspace ini belum dapat disimpan. Pulihkan backup atau hapus data lokal dulu.");
     const next = await createLock(passphrase);
     const sealed = await sealWorkspace(next, JSON.stringify(latest.current));
-    await withStorageLock(storageKey, () => {
+    await withWorkspaceStorageLock(storageKey, () => {
       try { writeIfCurrent(sealed); } catch (error) {
         if (error instanceof WorkspaceChanged) throw error;
         throw new Error("Workspace terlalu besar untuk dienkripsi di browser ini. Ekspor backup, lalu hapus encounter lama.");
@@ -176,10 +168,10 @@ export function useWorkspacePersistence(state: Workspace, dispatch: Dispatch<Wor
     await openWorkspace(passphrase, localStorage.getItem(storageKey) ?? "");
     const lockedMeanwhile = () => new Error("Workspace terkunci sebelum enkripsi dimatikan. Buka lalu coba lagi.");
     if (!held || lock.current !== held) throw lockedMeanwhile();
-    await withStorageLock(storageKey, () => {
+    await withWorkspaceStorageLock(storageKey, () => {
       if (lock.current !== held) throw lockedMeanwhile();
       try { writeIfCurrent(JSON.stringify(latest.current)); } catch (error) {
-        throw new Error(error instanceof WorkspaceChanged ? conflictMessage : "Enkripsi belum dimatikan: workspace tidak dapat disimpan ke browser.");
+        throw new Error(error instanceof WorkspaceChanged ? workspaceConflictMessage : "Enkripsi belum dimatikan: workspace tidak dapat disimpan ke browser.");
       }
       saveSeq.current++;
       lock.current = null;
@@ -189,7 +181,7 @@ export function useWorkspacePersistence(state: Workspace, dispatch: Dispatch<Wor
   // A forgotten passphrase: the encrypted copy is removed and the workspace starts again (the UI confirms first).
   // Reloading drops everything the previous session left in component state (composer text, drafts, a running analysis).
   const forget = useCallback(() => {
-    void withStorageLock(storageKey, () => {
+    void withWorkspaceStorageLock(storageKey, () => {
       if (localStorage.getItem(storageKey) === lastStored.current) localStorage.removeItem(storageKey);
     }).finally(() => location.reload()).catch(() => undefined);
   }, [storageKey]);

@@ -59,17 +59,15 @@ describe("MessageCard", () => {
     expect(h.onOpenDocument).toHaveBeenCalledWith(message.id);
   });
 
-  it("an AADI answer is titled Analisis kasus, with no header, badge or focus tag", () => {
+  it("renders the full AADI answer with a card that opens the pane", () => {
     const h = handlers();
-    const message = { ...aadiMessage({ case: { ...emptyCase(), chiefComplaint: "Batuk" }, result, traceId: "t", createdAt: "2026-10-21T05:00:00.000Z" }), mode: "workup" as const };
+    const message = aadiMessage({ case: { ...emptyCase(), chiefComplaint: "Batuk" }, result, traceId: "t", createdAt: "2026-10-21T05:00:00.000Z" }, undefined, "workup");
     render(<MessageCard message={message} {...h}/>);
     fireEvent.click(screen.getByRole("button", { name: /Analisis kasus/ }));
     expect(h.onOpenDocument).toHaveBeenCalledWith(message.id);
     expect(document.querySelector(".message-header, .draft-badge, .focus-tag")).toBeNull();
-    // The chat keeps the doctor's five summary lines, label in bold, above the card and nothing else.
-    const lines = [...document.querySelectorAll(".doctor-summary p")];
-    expect(lines).toHaveLength(5);
-    expect(lines[0].querySelector("strong")?.textContent).toBe("Perlu disaring segera:");
+    expect(screen.getByRole("heading", { name: "Laporan Analisis Kasus Klinis" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Kemungkinan utama" }).textContent).toContain("Diagnosis sintetis");
     expect(screen.queryByText(/Analisis kasus disusun/)).toBeNull();
   });
 
@@ -85,11 +83,11 @@ describe("pipeline trace in the chat", () => {
   it("folds the stored stages under Jejak analisis and shows nothing for an answer without them", () => {
     const base = { case: emptyCase(), result: { contractVersion: "1", status: "ok", differential: { likely: [], alternatives: [], cannotMiss: [] }, evidence: [], missingInformation: [], nextBestActions: [], disposition: null, unfilled: [], meta: { version: "t", model: "t", costUsd: null } } satisfies AadiResult, traceId: "t", createdAt: "2026-10-21T05:00:00.000Z" };
     const { unmount } = render(<MessageCard message={aadiMessage({ ...base, pipeline: { path: "targeted", stages: [{ stage: "retrieve", ms: 120, ok: true }, { stage: "model", ms: 2400, ok: false, code: "X" }] } })} {...handlers()}/>);
-    const details = screen.getByText("Jejak analisis").closest("details")!;
+    const details = screen.getByText("Jejak analisis", { selector: "summary" }).closest("details")!;
     expect(details.className).toBe("pipeline-trace");
     expect(Array.from(details.querySelectorAll("li")).map((li) => li.textContent)).toEqual(["retrieve · 120 ms", "model · 2400 ms · gagal"]);
     unmount();
     render(<MessageCard message={aadiMessage(base)} {...handlers()}/>);
-    expect(screen.queryByText("Jejak analisis")).toBeNull();
+    expect(screen.queryByText("Jejak analisis", { selector: "summary" })).toBeNull();
   });
 });

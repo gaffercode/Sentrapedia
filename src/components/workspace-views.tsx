@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDownToLine, ChevronDown, Command, FileText, Maximize2, Menu, Minimize2 } from "lucide-react";
+import { ArrowDownToLine, ChevronDown, Command, Maximize2, Menu, Minimize2, PanelRight } from "lucide-react";
 import { useEffect, useRef, type ComponentProps } from "react";
 import type { Encounter, WorkspaceAction } from "../lib/workspace";
 import type { StageEvent } from "../lib/aadi/stage-stream";
@@ -11,7 +11,7 @@ import { WorkspaceGreeting } from "./workspace-greeting";
 
 type ComposerProps = ComponentProps<typeof Composer>;
 
-export function WorkspaceHeader({ hasMessages, name, patientName, encounterTitle, focusMode, documentCount, paneOpen, onPane, onExpand, onEncounter, onCommands, onFocus, onExport }: { hasMessages: boolean; name: string; patientName?: string; encounterTitle?: string; focusMode: boolean; documentCount: number; paneOpen: boolean; onPane: () => void; onExpand: () => void; onEncounter: () => void; onCommands: () => void; onFocus: () => void; onExport: () => void }) {
+export function WorkspaceHeader({ hasMessages, name, patientName, encounterTitle, focusMode, hasPane, paneOpen, onPane, onExpand, onEncounter, onCommands, onFocus, onExport }: { hasMessages: boolean; name: string; patientName?: string; encounterTitle?: string; focusMode: boolean; hasPane: boolean; paneOpen: boolean; onPane: () => void; onExpand: () => void; onEncounter: () => void; onCommands: () => void; onFocus: () => void; onExport: () => void }) {
   return <header className="canvas-header">
     <div className="header-left">
       <button className="icon-button expand-sidebar" aria-label="Buka navigasi" onClick={onExpand}><Menu size={19}/></button>
@@ -20,7 +20,7 @@ export function WorkspaceHeader({ hasMessages, name, patientName, encounterTitle
     <div className="header-right">
       <button className="icon-button" aria-label="Buka pusat perintah" title="Pusat perintah · Ctrl / ⌘ J" onClick={onCommands}><Command size={16}/></button>
       <button className="icon-button" aria-label={focusMode ? "Keluar Focus Mode" : "Aktifkan Focus Mode"} aria-pressed={focusMode} title="Focus Mode" onClick={onFocus}>{focusMode ? <Minimize2 size={16}/> : <Maximize2 size={16}/>}</button>
-      {hasMessages && documentCount > 0 && <button className="icon-button document-count" aria-label={`Dokumen encounter, ${documentCount} dokumen`} title="Dokumen encounter" aria-pressed={paneOpen} onClick={onPane}><FileText size={16}/><span>{documentCount}</span></button>}
+      {hasMessages && hasPane && <button className="icon-button" aria-label="Panel Encounter aktif" title="Encounter aktif" aria-pressed={paneOpen} onClick={onPane}><PanelRight size={16}/></button>}
       {hasMessages && <button className="button export-encounter" onClick={onExport}><ArrowDownToLine size={14}/> Ekspor</button>}
     </div>
   </header>;

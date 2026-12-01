@@ -41,6 +41,25 @@ describe("a mode picked while an analysis is running", () => {
     expect((global.fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "POST")).toHaveLength(1);
   });
 
+  it("restores the prompt on cancellation and aborts the subsequent request on unmount", async () => {
+    const { unmount } = render(<WorkspaceApp principalId="user_test"/>);
+    await act(async () => { await Promise.resolve(); });
+    const question = "Laki-laki 45 tahun, nyeri kepala, N 88";
+    fireEvent.change(screen.getByLabelText("Pertanyaan atau catatan klinis"), { target: { value: question } });
+    const requests = () => vi.mocked(fetch).mock.calls.flatMap(([, init]) => init?.method === "POST" ? [init.signal] : []);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Analisis kasus" })); });
+    expect(requests()[0]?.aborted).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Batalkan analisis" }));
+    expect(requests()[0]?.aborted).toBe(true);
+    expect((screen.getByLabelText("Pertanyaan atau catatan klinis") as HTMLTextAreaElement).value).toBe(question);
+
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Analisis kasus" })); });
+    expect(requests()).toHaveLength(2);
+    expect(requests()[1]?.aborted).toBe(false);
+    unmount();
+    expect(requests()[1]?.aborted).toBe(true);
+  });
+
   it("opening a dialog such as Tambah Konteks leaves the running analysis alone", async () => {
     render(<WorkspaceApp principalId="user_test"/>);
     await act(async () => { await Promise.resolve(); });

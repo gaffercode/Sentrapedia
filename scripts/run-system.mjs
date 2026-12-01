@@ -15,6 +15,7 @@ const engineReadyMs = 30000; // every start: how long /healthz may take to answe
 const healthProbeMs = 1000; // timeout of one /healthz probe
 const healthPollMs = 100; // pause between /healthz probes
 const mode = process.argv[2];
+const demo = mode === "demo";
 const children = new Set();
 let stopping = false;
 let guardianPython;
@@ -94,8 +95,14 @@ process.once("SIGINT", () => stop(0));
 process.once("SIGTERM", () => stop(0));
 if (process.platform !== "win32") process.once("SIGHUP", () => stop(0));
 try {
-  if (!["dev", "start", "standalone", "check"].includes(mode)) throw new Error("Gunakan dev, start, standalone, atau check.");
+  if (!["dev", "demo", "start", "standalone", "check"].includes(mode)) throw new Error("Gunakan dev, demo, start, standalone, atau check.");
   if (existsSync(resolve(root, ".env.local"))) process.loadEnvFile(resolve(root, ".env.local"));
+  if (demo) {
+    process.env.SENTRAPEDIA_AUTH_MODE = "local";
+    process.env.SENTRAPEDIA_HOST = "127.0.0.1";
+    process.env.SENTRAPEDIA_PUBLIC_ORIGIN = "";
+    process.env.SENTRAPEDIA_DATABASE_URL = "";
+  }
   const python = installedPython(root);
   guardianPython = python;
   const token = randomBytes(32).toString("hex");
@@ -111,11 +118,15 @@ try {
     if (!await waitReady(url)) throw new Error("Engine AADI lokal belum siap atau capability/profile tidak cocok.");
     if (!stopping) {
       const webEnv = { ...process.env, AADI_SERVICE_URL: url, AADI_SERVICE_TOKEN: token };
-      const webPort = process.env.PORT || "3101";
+      const webPort = process.env.PORT || (demo ? "3102" : "3101");
       const host = process.env.SENTRAPEDIA_HOST || "127.0.0.1";
       console.log(`Sentrapedia: engine AADI siap (Gemini API langsung, ${model}); menjalankan workspace dalam satu lifecycle.`);
       if (mode === "standalone") launch(process.execPath, [resolve(root, "server.js")], webEnv);
-      else launch(process.execPath, [resolve(root, "node_modules/next/dist/bin/next"), mode, "--hostname", host, "--port", webPort], webEnv);
+      else {
+        const nextArgs = [resolve(root, "node_modules/next/dist/bin/next"), demo ? "dev" : mode, "--hostname", host, "--port", webPort];
+        if (demo) nextArgs.push("--webpack");
+        launch(process.execPath, nextArgs, webEnv);
+      }
       void warmWorkspace(`http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${webPort}`).then(warmed => {
         if (!stopping) console.log(warmed ? "Sentrapedia: TheOracle mulai dimuat di latar sebelum kasus pertama." : "Sentrapedia: workspace belum menjawab; TheOracle dimuat saat kasus pertama.");
       });

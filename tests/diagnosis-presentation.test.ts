@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { emptyCase, type AadiResult } from "../src/lib/aadi/contract";
-import { pipelineTrace, doctorSummary, diagnosisContent, hasAadiSource, diagnosisSectionTitles, doctorSummaryTitle, icd10SectionTitle, aadiDraft, aadiMessage, pcareCopies, taskDraftFrom, referralPrompt, referralSectionTitle, summaryCopies, reportTitle, sourceForDisplay, splitQuotes, theOracleCitations, theOracleReferenceItems, theOracleReferencesTitle } from "../src/lib/aadi/presentation";
+import { aadiTraceId, storedCase, pipelineTrace, doctorSummary, diagnosisContent, hasAadiSource, diagnosisSectionTitles, doctorSummaryTitle, icd10SectionTitle, aadiDraft, aadiMessage, pcareCopies, taskSuggestionsFrom, referralPrompt, referralSectionTitle, summaryCopies, reportTitle, sourceForDisplay, splitQuotes, theOracleCitations, theOracleReferenceItems, theOracleReferencesTitle } from "../src/lib/aadi/presentation";
 import { documentSections, replaceSection } from "../src/lib/studio";
 import { createDraft } from "../src/lib/drafts";
 import { loadCatalogue } from "../src/lib/theoracle-catalogue";
@@ -26,7 +27,34 @@ const section = (content: string, title: string) => documentSections(content).fi
 const resultWith = (nextBestActions: AadiResult["nextBestActions"]): AadiResult => ({ ...analysis.result, nextBestActions });
 const withDifferential = (differential: AadiResult["differential"]) => ({ ...analysis, result: { ...analysis.result, differential } });
 
+it("preserves the exact report and clipboard output for a synthetic answer", () => {
+  const message = aadiMessage(withDifferential({ likely: [], alternatives: [], cannotMiss: [] }));
+  const output = { report: message.content, summary: summaryCopies(message.content), pcare: pcareCopies(message, message.content) };
+  // Locks the text and clipboard payload without adding a second copy of the report.
+  expect(createHash("sha256").update(JSON.stringify(output)).digest("hex")).toBe("e92951fc0cf6db9e95665073347c6e0572bbce782b85ec1abe2fac995fb61279");
+});
+
 describe("TheOracle citation persistence", () => {
+  it("keeps reader-specific fallbacks for malformed and partial stored source", () => {
+    const malformed = { sourceText: "{" };
+    expect(hasAadiSource(malformed)).toBe(false);
+    expect(sourceForDisplay(malformed)).toBe("{");
+    expect(storedCase(malformed)).toBeNull();
+    expect(pipelineTrace(malformed)).toEqual([]);
+
+    const stages = [{ stage: "retrieve_dx", ms: 1, ok: true }];
+    const metadata = { traceId: "trace", pipeline: { path: "targeted", stages } };
+    const unmarked = { sourceText: JSON.stringify(metadata) };
+    expect(aadiTraceId(unmarked)).toBeNull();
+    expect(pipelineTrace(unmarked)).toEqual(stages);
+
+    const partial = { sourceText: JSON.stringify({ ...metadata, kind: "AADI", contractVersion: "1" }) };
+    expect(hasAadiSource(partial)).toBe(true);
+    expect(aadiTraceId(partial)).toBe("trace");
+    expect(storedCase(partial)).toBeNull();
+    expect(JSON.parse(sourceForDisplay(partial)!)).toEqual({ traceId: "trace" });
+  });
+
   it("retains the exact retrieval snapshot through edits, reload and untouched regeneration", () => {
     const grounding: TheOracleGroundingBundle = { version: THEORACLE_GROUNDING_CAPABILITY, corpus: { name: "TheOracle", indexSha256: "a".repeat(64), embeddingModel: { id: "onnx-community/embeddinggemma-300m-ONNX", revision: "e".repeat(40), dtype: "fp32", dims: 768 }, retrievedAt: "2026-10-11T00:00:00.000Z", reviewProvenance: "Gaffer stated session-level review provenance." }, queryDigest: "b".repeat(64), evidence: [{ evidenceId: "chunk-1", text: "Malaria tanpa komplikasi diterapi dengan DHP sesuai berat badan.", retrievalRank: 1, similarity: 0.68, source: { title: "PNPK Malaria.md", docSource: "Kemenkes uji", origin: "oracle-ii-knowledge-base", textSha256: "c".repeat(64) } }] };
     const message = aadiMessage({ ...analysis, grounding });
@@ -560,11 +588,11 @@ describe("therapy line", () => {
   });
 });
 
-describe("taskDraftFrom", () => {
+describe("taskSuggestionsFrom", () => {
   it("lists next best actions as verb: item lines", () => {
-    expect(taskDraftFrom(resultWith([{ kind: "exam", item: "Foto toraks", reason: "" }]))).toBe("Periksa: Foto toraks");
-    expect(taskDraftFrom(resultWith([{ kind: "test", item: "Foto toraks", reason: "" }, { kind: "question", item: "Durasi batuk", reason: "" }]))).toBe("Pemeriksaan penunjang: Foto toraks\nTanyakan: Durasi batuk");
-    expect(taskDraftFrom(resultWith([]))).toBe("");
+    expect(taskSuggestionsFrom(resultWith([{ kind: "exam", item: "Foto toraks", reason: "" }]))).toEqual(["Periksa: Foto toraks"]);
+    expect(taskSuggestionsFrom(resultWith([{ kind: "test", item: "Foto toraks", reason: "" }, { kind: "question", item: "Durasi batuk", reason: "" }]))).toEqual(["Pemeriksaan penunjang: Foto toraks", "Tanyakan: Durasi batuk"]);
+    expect(taskSuggestionsFrom(resultWith([]))).toEqual([]);
   });
 });
 
@@ -575,6 +603,48 @@ describe("doctorSummary", () => {
     expect(lines.map(line => line.split(":")[0])).toEqual(["Perlu disaring segera", "Diagnosis kerja (kandidat)", "Periksa", "Terapi usulan", "Rujuk"]);
     expect(lines.join("\n")).not.toMatch(/\*\*/);
     expect(doctorSummary("# Catatan\n\n## S\nx")).toEqual([]);
+  });
+
+  it.each([
+    ["absent", "# Catatan\n\n## Catatan lain\nDiagnosis kerja: Contoh (J00)"],
+    ["whitespace-only", "## Ringkasan untuk dokter\n \t\n\n## Ringkasan untuk dokter\nDiagnosis kerja: Contoh (J00)"],
+  ])("returns no summary or clipboard payload for a section that is %s", (_, content) => {
+    expect(doctorSummary(content)).toEqual([]);
+    expect(summaryCopies(content)).toBeNull();
+  });
+
+  it("keeps the clipboard title for a summary body containing only bold markers", () => {
+    const content = "## Ringkasan untuk dokter\n\n**\n";
+
+    expect(doctorSummary(content)).toEqual([]);
+    expect(summaryCopies(content)).toEqual({
+      summary: "Ringkasan untuk dokter",
+      codes: [],
+      therapy: "",
+    });
+  });
+
+  it("normalizes edited CRLF lines and copies candidate codes in first occurrence order", () => {
+    const content = [
+      "## Ringkasan untuk dokter",
+      " **Diagnosis kerja:** Contoh pertama (J00); Nama kedua (J00); Contoh lain (A09) ",
+      "",
+      "**Terapi usulan:** lihat bagian 7.",
+      "---",
+      "**Diagnosis kerja:** Di luar ringkasan (U98)",
+      "## Ringkasan untuk dokter",
+      "**Diagnosis kerja:** Ringkasan kedua (U97)",
+    ].join("\r\n");
+
+    expect(doctorSummary(content)).toEqual([
+      "Diagnosis kerja: Contoh pertama (J00); Nama kedua (J00); Contoh lain (A09)",
+      "Terapi usulan: lihat bagian 7.",
+    ]);
+    expect(summaryCopies(content)).toEqual({
+      summary: "Ringkasan untuk dokter\nDiagnosis kerja: Contoh pertama (J00); Nama kedua (J00); Contoh lain (A09)\nTerapi usulan: lihat bagian 7.",
+      codes: [{ code: "J00", text: "J00 — Contoh pertama" }, { code: "A09", text: "A09 — Contoh lain" }],
+      therapy: "",
+    });
   });
 });
 

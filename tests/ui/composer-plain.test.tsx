@@ -57,10 +57,13 @@ describe("the plain composer", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0].demographics).toMatchObject({ ageYears: 45, sex: "M" });
     expect(sent[0].vitals).toEqual({ systolic: 170, diastolic: 100, heartRate: 98 });
-    expect(await screen.findByText("Analisis kasus", { selector: ".document-card strong" })).toBeTruthy();
+    const conversation = within(screen.getByLabelText("Percakapan Encounter"));
+    const documentCard = await conversation.findByRole("button", { name: /^Analisis kasus/ });
     expectPlainComposer();
     expect(screen.getByRole("group", { name: "Mode" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Salin ke P-Care" }));
+    fireEvent.click(documentCard);
+    const tools = within(await screen.findByRole("toolbar", { name: "Alat dokumen" }));
+    fireEvent.click(tools.getByRole("button", { name: "Salin ke P-Care" }));
     expect(within(screen.getByRole("menu", { name: "Salin ke P-Care" })).getByRole("menuitem", { name: /^Salin G44\.2 — / })).toBeTruthy();
   });
 
@@ -78,7 +81,7 @@ describe("the plain composer", () => {
     expectPlainComposer();
   });
 
-  it("puts the focused section first for a mode from the / picker", async () => {
+  it("shows the ICD-10 focus in diagnostic reasoning after choosing the mode from the / picker", async () => {
     render(<WorkspaceApp principalId="user_test"/>);
     await act(async () => { await Promise.resolve(); });
     fireEvent.change(box(), { target: { value: "/icd10" } });
@@ -87,6 +90,10 @@ describe("the plain composer", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Analisis kasus" })); });
     await act(async () => { await Promise.resolve(); });
     expect(sent[0].vitals).toEqual({ heartRate: 88 });
-    expect((await screen.findAllByRole("heading", { level: 3 }))[0].textContent).toBe("Kode ICD-10");
+    const conversation = within(screen.getByLabelText("Percakapan Encounter"));
+    expect((await conversation.findAllByRole("heading", { level: 3 }))[0].textContent).toBe("01. Ringkasan Klinis");
+    const reasoning = within(conversation.getByRole("region", { name: "Penalaran Diagnostik" }));
+    const codes = within(reasoning.getByRole("region", { name: "Kode ICD-10" }));
+    expect(codes.getByText("G44.2")).toBeTruthy();
   });
 });

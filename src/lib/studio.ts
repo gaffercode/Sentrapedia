@@ -19,18 +19,22 @@ export function chipLabel(mode: ModeId, encounter?: Pick<Encounter, "messages">)
   const label = modes.find((item) => item.id === mode)!.label;
   return encounter?.messages.some((message) => message.role === "assistant" && message.mode === mode) ? `Perbarui ${label}` : label;
 }
+function matchingOpening(prompt: string): string | undefined {
+  return modes.map((item) => item.opening).filter((text) => prompt.startsWith(text)).sort((a, b) => b.length - a.length)[0];
+}
+
 // A mode chip puts the mode's opening sentence in front of the composer text and never drops what is written: an empty
 // box gets the opening alone, text that already starts with some mode's opening swaps it, any other text follows it.
 export function withOpening(prompt: string, mode: ModeId): string {
   const opening = `${modes.find((item) => item.id === mode)!.opening}\n`;
   if (!prompt.trim()) return opening;
-  const current = modes.map((item) => item.opening).filter((text) => prompt.startsWith(text)).sort((a, b) => b.length - a.length)[0];
+  const current = matchingOpening(prompt);
   return opening + (current ? prompt.slice(current.length).replace(/^\r?\n/, "") : prompt);
 }
 /** The case as sent: a mode's opening sentence at the very start (put there by a chip) is an instruction, not case text,
  *  so it never reaches the document or AADI (UI audit P0 #2). Text elsewhere is left as written. */
 export function stripOpening(prompt: string): string {
-  const current = modes.map((item) => item.opening).filter((text) => prompt.startsWith(text)).sort((a, b) => b.length - a.length)[0];
+  const current = matchingOpening(prompt);
   return (current ? prompt.slice(current.length) : prompt).trim();
 }
 // The headline rotates through the intent groups, one per visit.
@@ -61,6 +65,11 @@ export function documentTitle(content: string): string {
   const first = content.indexOf("## ");
   return (first < 0 ? content : content.slice(0, first)).split(/\r?\n/).find((line) => line.startsWith("# ")) ?? "";
 }
+
+export function documentDisplayTitle(content: string): string {
+  return documentTitle(content).replace(/^# /, "");
+}
+
 // A local draft's supporting sections, folded in a smaller face (Chief: "cukup drop down dan text lebih kecil").
 const supporting = ["Teks sumber (verbatim)", "Source text (verbatim)", "Konteks tambahan", "Additional context"];
 export function supportingSection(title: string): boolean {
@@ -79,9 +88,24 @@ export function emptySection(body: string): boolean {
   return [missingField, missingFieldEnglish].includes(body.trim().replace(/\.$/, ""));
 }
 
-export function workspaceDate(value: string): string {
+function formatWorkspaceTimestamp(value: string, dateOptions: Intl.DateTimeFormatOptions = {}): string | null {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "Tanggal belum tersedia" : new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" }).format(date) + " WIB";
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat("id-ID", {
+    ...dateOptions,
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Jakarta",
+  }).format(date);
+}
+
+export function workspaceDate(value: string): string {
+  const formatted = formatWorkspaceTimestamp(value, { day: "numeric", month: "short", year: "numeric" });
+  return formatted === null ? "Tanggal belum tersedia" : formatted + " WIB";
+}
+
+export function workspaceTime(value: string): string {
+  return formatWorkspaceTimestamp(value) ?? "";
 }
 // A download's file name: product, date in Jakarta, and the first words of what it is about ("encounter.md" told nothing).
 export function downloadName(topic: string, at: string | Date = new Date()): string {

@@ -19,7 +19,7 @@ async function copyGroup({ from, to, files }) {
 
 await fs.mkdir(path.join(site, 'faq'), { recursive: true });
 await fs.copyFile(path.join(root, 'source/faq/index.html'), path.join(site, 'faq/index.html'));
-await copyGroup(assetGroups[0]);
+await copyGroup(assetGroups.faq);
 for (const page of ['privasi', 'ketentuan', 'penafian']) {
   await fs.mkdir(path.join(site, page), { recursive: true });
   await fs.copyFile(path.join(root, `source/${page}/index.html`), path.join(site, `${page}/index.html`));
@@ -30,15 +30,11 @@ await fs.copyFile(path.join(root, 'assets/ruang-kerja.css'), path.join(site, 'me
 await fs.mkdir(path.join(site, 'sejarah-sentra'), { recursive: true });
 await fs.copyFile(path.join(root, 'source/sejarah-sentra/index.html'), path.join(site, 'sejarah-sentra/index.html'));
 await fs.copyFile(path.join(root, 'assets/sejarah-sentra.css'), path.join(site, 'media/sejarah-sentra.css'));
-await copyGroup(assetGroups[1]);
-await copyGroup(assetGroups[2]);
-await copyGroup(assetGroups[3]);
-await copyGroup(assetGroups[4]);
-await copyGroup(assetGroups[5]);
-await copyGroup(assetGroups[6]);
-await copyGroup(assetGroups[7]);
+for (const name of ['legal', 'designAudit', 'pricing', 'humanAnatomy', 'systemAnatomy', 'capabilityExplorer', 'hero']) {
+  await copyGroup(assetGroups[name]);
+}
 await fs.mkdir(path.join(site, 'media/clinical-product'), { recursive: true });
-await copyGroup(assetGroups[8]);
+await copyGroup(assetGroups.clinicalProduct);
 await fs.mkdir(path.join(site, 'media/workflows'), { recursive: true });
 for (const filename of await fs.readdir(path.join(root, 'assets/workflows'))) {
   if (/^[a-z]+(?:-poster\.webp|-web\.mp4)$/.test(filename)) {
@@ -46,9 +42,9 @@ for (const filename of await fs.readdir(path.join(root, 'assets/workflows'))) {
   }
 }
 await fs.copyFile(path.join(root, 'assets/workflow-playback.js'), path.join(site, 'media/workflow-playback.js'));
-await copyGroup(assetGroups[9]);
+await copyGroup(assetGroups.clinicalVideo);
 await fs.mkdir(path.join(site, 'media/fonts'), { recursive: true });
-await copyGroup(assetGroups[10]);
+await copyGroup(assetGroups.fonts);
 await fs.copyFile(path.join(root, 'assets/branding/sentra-neuron-ink.png'), path.join(site, 'assets/brand/favicon.png'));
 for (const filename of await fs.readdir(path.join(root, 'assets/branding'))) {
   if (/^sentrapedia-wordmark-[a-z]+\.svg$/.test(filename)) await fs.copyFile(path.join(root, 'assets/branding', filename), path.join(site, 'assets/theme/img', filename));

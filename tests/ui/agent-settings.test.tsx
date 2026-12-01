@@ -82,6 +82,49 @@ describe("AgentSettings", () => {
     expect(within(panel).queryByRole("button", { name: "Gunakan" })).toBeNull();
   });
 
+  it("saves personal-template sections in input order after trimming and dropping blank lines", () => {
+    const dispatch = vi.fn();
+    const template = { id: "soap-qa", name: "SOAP QA", mode: "clinic" as const, sections: ["Sebelumnya"], instructions: "" };
+    render(<AgentSettings state={{ ...initialWorkspace, templates: [template] }} dispatch={dispatch} theoracle={theoracle}/>);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Mode dan templat" }));
+    fireEvent.click(screen.getByRole("button", { name: "SOAP QA" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Judul bagian templat" }), {
+      target: { value: " \n  Riwayat \n   \n Rencana  lanjut  \n" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Simpan templat" }));
+
+    expect(dispatch.mock.calls).toEqual([[{
+      type: "template.save",
+      template: { ...template, sections: ["Riwayat", "Rencana  lanjut"] },
+    }]]);
+  });
+
+  it("saves normalized default checklist labels with targets assigned by position", () => {
+    const dispatch = vi.fn();
+    const reviewDefaults = [
+      { id: "source", label: "Sumber lama", target: "source", required: true, checked: false },
+      { id: "section", label: "Bagian lama", target: "Ringkasan", required: true, checked: false },
+    ];
+    render(<AgentSettings state={{ ...initialWorkspace, reviewDefaults }} dispatch={dispatch} theoracle={theoracle}/>);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Mode dan templat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Checklist default" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Checklist default" }), {
+      target: { value: "  Telusuri sumber \n \n  Periksa ringkasan \n Tambahkan catatan \n" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Simpan checklist default" }));
+
+    expect(dispatch.mock.calls).toEqual([[{
+      type: "review.defaults",
+      items: [
+        { id: "review-0", label: "Telusuri sumber", target: "source", required: true, checked: false },
+        { id: "review-1", label: "Periksa ringkasan", target: "Ringkasan", required: true, checked: false },
+        { id: "review-2", label: "Tambahkan catatan", target: "document", required: true, checked: false },
+      ],
+    }]]);
+  });
+
   it("Pengetahuan lists the installed index, or says the database is not installed", () => {
     const { unmount } = render(<AgentSettings state={initialWorkspace} dispatch={vi.fn()} theoracle={theoracle}/>);
     fireEvent.click(screen.getByRole("tab", { name: "Pengetahuan" }));
