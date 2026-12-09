@@ -86,14 +86,16 @@ test('every public path is preserved and only reviewed runtime bundles change by
   assert.notEqual(themeRestored, html, 'index.html: the theme script removal is no longer there to reverse');
   const restored = themeRestored.replace(/<!-- google-site:start -->[\s\S]*?<!-- google-site:end -->\n/, '').replace(/\n<!-- analytics-choice:start -->[\s\S]*?<!-- analytics-choice:end -->/, '').replace('https://sentrapedia.com/\" />', 'index.html\" />').replace('<style id="wp-block-library-inline-css">', removed + '<style id="wp-block-library-inline-css">')
     // Gaffer approved desktop/mobile beta access; remove only the exact added navigation markup for historical comparison.
-    .replace('<li class="menu-item" data-login-desktop><a href="https://beta.sentrapedia.com/sign-in">Masuk</a></li>\n', '')
+    .replace('<li class="menu-item" data-login-desktop><a href="#beta-status">Masuk</a></li>\n', '')
     .replace('<div class="col-md-7 main-menu-div d-none d-md-block">', '<div class="col-md-6 main-menu-div d-none d-md-block">')
     .replace('<div class="col-md-2 col-6">\n                <div class="lang-menu d-none d-md-block">', '<div class="col-md-3 col-6">\n                <div class="lang-menu d-none d-md-block">')
     .replace('<div class="d-flex align-items-center justify-content-end gap-3" data-login-actions>\n', '')
-    .replace('<a href="https://beta.sentrapedia.com/sign-up" data-request-access>Daftar</a>\n', '')
+    .replace('<a href="#beta-status" data-request-access>Daftar</a>\n', '')
     .replace(' </div><!-- login-actions -->\n', '')
-    .replace('<li class="menu-item" data-login-mobile><a href="https://beta.sentrapedia.com/sign-in">Masuk</a></li>\n', '')
-    .replace('<li class="menu-item" data-request-mobile><a href="https://beta.sentrapedia.com/sign-up">Daftar</a></li>\n', '')
+    .replace('<li class="menu-item" data-login-mobile><a href="#beta-status">Masuk</a></li>\n', '')
+    .replace('<li class="menu-item" data-request-mobile><a href="#beta-status">Daftar</a></li>\n', '')
+    // Temporary beta-outage notice (2026-12-09, beta tunnel down): restore the original banner for comparison.
+    .replace('<div class="wip-notice" id="beta-status" role="status">Beta sedang dalam perbaikan <span>&middot;</span> Masuk dan Daftar dibuka kembali segera</div>', '<div class="wip-notice" role="note">Work in progress <span>&middot;</span> Persiapan beta</div>')
     // Gaffer explicitly removed the directional caption on 2026-10-23; preserve the historical baseline.
     .replace('<h3 id="capability-explorer-title">Sepuluh kemampuan.<br>Satu ruang kerja.</h3></div>', '$&<p>3 ke kanan · 3 turun<br>3 ke kanan · 1 turun.</p>')
     // PageSpeed plan approved by Gaffer on 2026-11-21; each line below removes exactly one approved homepage edit.
