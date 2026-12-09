@@ -43,7 +43,7 @@ export function createAadiGateway(options: Options = {}) {
   const profileMatches = (version: unknown) => !!selectedModel && aadiServiceVersion(version, selectedModel);
   let base = "";
   try { const url = new URL(options.baseUrl ?? "http://127.0.0.1:8787"); if (url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) && !url.username && !url.password && !url.search && !url.hash && url.pathname === "/") base = url.origin; } catch { /* Invalid configuration stays unavailable. */ }
-  // Closed beta (Gaffer, 2026-10-19): one public https origin behind Cloudflare Tunnel and Access, and a few analyses at
+  // Closed beta (Gaffer, 2026-10-19): one public https origin behind a reverse proxy (Caddy since 2026-12-09), and a few analyses at
   // once for 10-20 invited clinicians. Unset or invalid, the gateway stays local-only and runs one analysis at a time.
   let publicOrigin = ""; try { const url = new URL(options.publicOrigin ?? ""); if (url.protocol === "https:" && !url.username && !url.password && url.pathname === "/" && !url.search && !url.hash) publicOrigin = url.origin; } catch { /* Invalid configuration stays local-only. */ }
   const maxConcurrent = Number.isInteger(options.maxConcurrent) && (options.maxConcurrent ?? 0) >= 1 && (options.maxConcurrent ?? 0) <= 8 ? options.maxConcurrent as number : 1;
@@ -70,7 +70,7 @@ export function createAadiGateway(options: Options = {}) {
     async step(request: Request, principal?: string, onStage?: (event: StageEvent) => void): Promise<Response> {
       const origin = request.headers.get("origin");
       if (publicOrigin && origin === publicOrigin) {
-        // The browser's Origin is the guard here; Host is the public name, or loopback when the tunnel rewrites it.
+        // The browser's Origin is the guard here; Host is the public name, or loopback when a proxy rewrites it.
         let hostOk = false; try { const host = new URL(`https://${request.headers.get("host") ?? ""}`); hostOk = host.host === new URL(publicOrigin).host || ["localhost", "127.0.0.1", "[::1]"].includes(host.hostname); } catch { /* A missing or invalid Host is refused. */ }
         if (!hostOk) return failure("ORIGIN", "Permintaan harus berasal dari workspace ini.", 403);
       } else {

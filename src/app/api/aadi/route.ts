@@ -13,7 +13,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 // Targeted therapy is the default since the 2026-10-11 evaluation; AADI_TARGETED_THERAPY=false keeps the legacy path.
 const targetedTherapy = process.env.AADI_TARGETED_THERAPY !== "false";
-// Closed beta: SENTRAPEDIA_PUBLIC_ORIGIN admits one https origin behind Cloudflare Access; AADI_MAX_CONCURRENT (1-8) lets several
+// Closed beta: SENTRAPEDIA_PUBLIC_ORIGIN admits one https origin behind the server's reverse proxy; AADI_MAX_CONCURRENT (1-8) lets several
 // analyses run at once. Both unset keep the local-only, one-at-a-time workspace.
 const gateway = createAadiGateway({ baseUrl: process.env.AADI_SERVICE_URL, token: process.env.AADI_SERVICE_TOKEN, model: selectedAadiModel, maxCostUsd: aadiStepBudgetUsd, timeoutMs: targetedTherapy ? aadiTargetedGatewayTimeoutMs : aadiGatewayTimeoutMs, retrieveGrounding: retrieveTheOracleGrounding, retrieveTherapyGrounding: retrieveTheOracleTherapyGrounding, targetedTherapy, publicOrigin: process.env.SENTRAPEDIA_PUBLIC_ORIGIN, maxConcurrent: Number(process.env.AADI_MAX_CONCURRENT || 1), queue: analysisQueue, limits: analysisLimits(targetedTherapy), catalogue: () => loadCatalogue().diseases });
 // Keep the public health probe fast. Run one warm-up at a time and cool down retries after a failure.

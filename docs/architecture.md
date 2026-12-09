@@ -144,7 +144,7 @@ Honourable mention (Inferred, only its size was checked): `src/components/worksp
 ## 9. Fragile, undocumented, or surprising
 
 ### Things you need owner approval for (Read)
-Pushing the split to the standalone repo, opening PRs, sending the private data to the server (`knowledge:push-server -- --yes`), Clerk production changes, Cloudflare Access changes, and `npm run beta:access` (changes live accounts; the approval requirement for this one is Inferred).
+Pushing the split to the standalone repo, opening PRs, sending the private data to the server (`knowledge:push-server -- --yes`), Clerk production changes, beta server, Caddy and DNS changes, and `npm run beta:access` (changes live accounts; the approval requirement for this one is Inferred).
 
 ### Documentation that is out of date
 - `docs/TECH-DEBT.md` was formally closed on 2026-10-19. Several rows (3, 4, 16) describe problems fixed later. New open items live in `.agents/HANDOFF.md`, which was only skimmed.

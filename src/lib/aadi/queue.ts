@@ -11,11 +11,11 @@ export interface AnalysisQueue {
   position(principal: string): number | null;
 }
 
-// The whole request must answer before the proxy in front of beta gives up. Cloudflare answers 524 when an origin
-// has sent nothing for 100 s (its default, taken from Cloudflare's description of that error; not measured on
-// this tunnel). The slowest path is this wait, then the limits check (one database round trip, 5 s connect
-// timeout in src/lib/sync/db.ts), then the targeted analysis (65 s, model-profile.ts), then the settle round
-// trip: 20 + 5 + 65 + 5 = 95 s.
+// The whole request must answer before the proxy in front of beta gives up. The budget was set against Cloudflare's
+// 100 s origin limit (its 524 error); since 2026-12-09 the proxy is Caddy, whose upstream timeout must stay at or
+// above 100 s (deploy/beta/README.md). The slowest path is this wait, then the limits check (one database round
+// trip, 5 s connect timeout in src/lib/sync/db.ts), then the targeted analysis (65 s, model-profile.ts), then the
+// settle round trip: 20 + 5 + 65 + 5 = 95 s.
 export const QUEUE_MAX_WAIT_MS = 20_000;
 export const QUEUE_MAX_QUEUED = 8;
 
