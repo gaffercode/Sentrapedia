@@ -37,7 +37,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000
 # Runtime requires Clerk live keys and the exact public origin; missing config fails closed.
 # Never use a secret build ARG. Pass CLERK_SECRET_KEY only at runtime through a protected env file.
-# Keep the host-published port on loopback even with Clerk; preserve the tunnel and edge gate until authorized cutover.
+# Keep the host-published port on loopback even with Clerk; only the server's HTTPS reverse proxy may reach it.
 #   docker run -p 127.0.0.1:3000:3000 --env-file /protected/beta.env <image>
 ENV HOSTNAME=0.0.0.0
 # The private data folder, mounted read-only by the server:  docker run -v /opt/sentrapedia/data:/data:ro ...

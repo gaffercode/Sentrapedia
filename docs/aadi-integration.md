@@ -79,7 +79,7 @@ would put unvalidated, ungated doses on screen.
 - Code: `src/lib/aadi/stage-stream.ts` (writer and reader), `step(request, principal, onStage)` in
   `src/lib/aadi/gateway.ts`, wait card `src/components/thinking-card.tsx`. Tests: `tests/aadi-stage-stream.test.ts`,
   `tests/ui/thinking-card.test.tsx`.
-- Not yet verified: that Cloudflare Access in front of the beta server passes the lines through as they are written.
+- Not yet verified: that the Caddy reverse proxy in front of the beta server passes the lines through as they are written.
   If it buffers, all stage lines arrive with the answer and the card behaves as before.
 
 On arrival the answer and the document pane come in through one view transition (`smooth(update, "arrive")`): the chat
